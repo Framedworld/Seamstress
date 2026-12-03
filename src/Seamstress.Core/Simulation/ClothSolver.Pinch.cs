@@ -9,6 +9,8 @@ public sealed partial class ClothSolver
 {
     private const float PinchMaxSpeed = 1.5f;
     private const float PinchPickDistance = 0.10f;
+    /// <summary>Smallest and largest pinch radius, in metres (0.5 cm to 30 cm).</summary>
+    public const float MinPinchRadius = 0.005f, MaxPinchRadius = 0.3f;
 
     private readonly object _pinchGate = new();
     private Vector3? _pinchRequest;
@@ -16,6 +18,8 @@ public sealed partial class ClothSolver
     private float _pinchRadius;
     private Vector3 _pinchTarget;
     private bool _pinchRelease;
+    private bool _pinchRecapture;
+    private int _pinchGarment = -1;
 
     private int[] _pinched = Array.Empty<int>();
     private float[] _pinchStrength = Array.Empty<float>();
@@ -29,8 +33,17 @@ public sealed partial class ClothSolver
     private bool _pinchChanged;
     private Vector3[] _pinchHands = Array.Empty<Vector3>();
 
-    /// <summary>True while a patch of cloth is being held.</summary>
-    public bool IsPinching => _pinched.Length > 0 || _pinchRequest != null;
+    /// <summary>True while a patch of cloth is being held. Safe to call from any thread.</summary>
+    public bool IsPinching
+    {
+        get
+        {
+            lock (_pinchGate)
+                return _pinched.Length > 0 || _pinchRequest != null;
+        }
+    }
+
+    public int PinchedParticleCount => _pinched.Length;
 
     /// <summary>Takes hold of the simulated cloth nearest to <paramref name="point"/>. Safe to call from any thread.</summary>
     /// <param name="pieceId">Take hold of this piece's cloth (nearest to the point), not whatever is nearest.</param>
@@ -40,9 +53,22 @@ public sealed partial class ClothSolver
         {
             _pinchRequest = point;
             _pinchPieceId = pieceId;
-            _pinchRadius = Math.Clamp(radius, 0.01f, 0.5f);
+            _pinchRadius = Math.Clamp(radius, MinPinchRadius, MaxPinchRadius);
             _pinchTarget = point;
             _pinchRelease = false;
+        }
+    }
+
+    /// <summary>
+    /// Changes how much cloth the pinch holds. While cloth is held it is taken hold of again around the hand at the
+    /// new size (same garment, same piece filter). Safe to call from any thread.
+    /// </summary>
+    public void SetPinchRadius(float radius)
+    {
+        lock (_pinchGate)
+        {
+            _pinchRadius = Math.Clamp(radius, MinPinchRadius, MaxPinchRadius);
+            _pinchRecapture = true;
         }
     }
 
@@ -67,7 +93,7 @@ public sealed partial class ClothSolver
     {
         Vector3? request;
         float radius;
-        string? onlyPiece;
+        bool recapture;
         lock (_pinchGate)
         {
             if (_pinchRelease)
@@ -81,24 +107,42 @@ public sealed partial class ClothSolver
                 }
                 _pinched = Array.Empty<int>();
                 _pinchRelease = false;
+                _pinchRecapture = false;
+                _pinchGarment = -1;
                 _pinchChanged = true;
                 RestorePinchCore();
             }
             request = _pinchRequest;
             radius = _pinchRadius;
-            onlyPiece = _pinchPieceId;
+            recapture = _pinchRecapture;
             _pinchRequest = null;
+            _pinchRecapture = false;
         }
-        if (request is not { } point)
+        if (request is { } point)
+        {
+            CapturePinch(point, radius, snapToCloth: true);
             return;
-        RestorePinchCore();
+        }
+        if (recapture && _pinched.Length > 0)
+            CapturePinch(_pinchHand, radius, snapToCloth: false);
+    }
 
+    private void CapturePinch(Vector3 point, float radius, bool snapToCloth)
+    {
+        // The held core's own masses come back first, so the new set is chosen from the cloth as it is.
+        RestorePinchCore();
+        string? onlyPiece;
+        lock (_pinchGate)
+            onlyPiece = _pinchPieceId;
         var x = Positions;
+        int garment = snapToCloth ? -1 : _pinchGarment;
         int nearest = -1;
         float best = PinchPickDistance * PinchPickDistance;
         for (int i = 0; i < x.Length; i++)
         {
             if (_invMass[i] == 0 || (onlyPiece != null && Pieces[_pieceOf[i]].Piece.Id != onlyPiece))
+                continue;
+            if (garment >= 0 && _garmentOfPiece[_pieceOf[i]] != garment)
                 continue;
             float d = Vector3.DistanceSquared(x[i], point);
             if (d < best)
@@ -108,11 +152,16 @@ public sealed partial class ClothSolver
             }
         }
         if (nearest < 0)
+        {
+            // Nothing to take hold of here: whatever was held stays held, with its rigid core back.
+            BuildPinchCore();
             return;
+        }
+        if (garment < 0)
+            garment = _pinchGarment = _garmentOfPiece[_pieceOf[nearest]];
 
         // Everything within the radius comes along, fading out towards the rim so the cloth is not creased there.
-        var centre = x[nearest];
-        int garment = _garmentOfPiece[_pieceOf[nearest]];
+        var centre = snapToCloth ? x[nearest] : _pinchHand;
         var particles = new List<int>();
         var strength = new List<float>();
         var offsets = new List<Vector3>();
@@ -123,14 +172,25 @@ public sealed partial class ClothSolver
             float d = Vector3.Distance(x[i], centre);
             if (d >= radius && i != nearest)
                 continue;
-            float falloff = 1f - d / radius;
+            float falloff = MathF.Max(0f, 1f - d / radius);
             particles.Add(i);
             strength.Add(i == nearest ? 1f : falloff * falloff);
             offsets.Add(x[i] - centre);
         }
+        if (snapToCloth)
+            _pinchHand = centre;
         _pinched = particles.ToArray();
         _pinchStrength = strength.ToArray();
         _pinchOffset = offsets.ToArray();
+        BuildPinchCore();
+    }
+
+    /// <summary>
+    /// Holds the middle of the held patch rigidly (inverse mass 0) and tells the accelerator about the new set.
+    /// Call <see cref="RestorePinchCore"/> before changing the held set.
+    /// </summary>
+    private void BuildPinchCore()
+    {
         var core = new List<int>();
         for (int k = 0; k < _pinched.Length; k++)
         {
@@ -141,7 +201,7 @@ public sealed partial class ClothSolver
         _pinchCoreMass = _pinchCore.Select(i => _invMass[i]).ToArray();
         foreach (int i in _pinchCore)
             _invMass[i] = 0f;
-        _pinchHand = centre;
+        // The accelerator is handed the new set on its next frame.
         _pinchChanged = true;
     }
 

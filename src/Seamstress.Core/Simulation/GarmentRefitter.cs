@@ -215,11 +215,14 @@ public static class GarmentRefitter
                     int frames = isFinalStage ? framesPerStage + settleFrames : framesPerStage;
                     if (frames > 0)
                     {
+                        // The document's collision forms take part as they do in the app; they stay where they were
+                        // placed while the body changes shape.
                         using var solver = ClothSolver.Create(
                             new[] { activeMesh },
                             Array.Empty<GarmentMesh>(),
                             stageSdf,
-                            simSettings);
+                            simSettings,
+                            SimulationController.CollidersFor(doc));
                         result.ComputeBackend = solver.BackendName;
                         for (int f = 0; f < frames; f++)
                             solver.Step();

@@ -13,7 +13,7 @@ namespace Seamstress.Core.IO;
 public static partial class GarmentFile
 {
     public const string FormatName = "seamstress-garment";
-    public const int FormatVersion = 1;
+    public const int FormatVersion = 3;
     public const string Extension = ".garment.json";
 
     public static void Save(Document document, string path)
@@ -93,6 +93,28 @@ public static partial class GarmentFile
             }
             w.WriteEndArray();
 
+            w.WriteStartArray("colliders");
+            foreach (var c in doc.Colliders)
+            {
+                w.WriteStartObject();
+                w.WriteString("id", c.Id);
+                w.WriteString("name", c.Name);
+                w.WriteString("shape", c.Shape.ToString().ToLowerInvariant());
+                w.WriteBoolean("visible", c.Visible);
+                w.WriteBoolean("collides", c.Collides);
+                w.WritePropertyName("position");
+                w.WriteRawValue(V(c.Position));
+                w.WritePropertyName("rotation");
+                w.WriteRawValue(V(c.Rotation));
+                w.WritePropertyName("size");
+                w.WriteRawValue(V(c.Size));
+                w.WriteNumber("friction", c.Friction);
+                if (!string.IsNullOrEmpty(c.GarmentId))
+                    w.WriteString("garment", c.GarmentId);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+
             w.WriteStartArray("materials");
             foreach (var m in doc.Materials)
             {
@@ -125,6 +147,8 @@ public static partial class GarmentFile
                 if (g.Deactivated)
                     w.WriteBoolean("deactivated", true);
                 w.WriteNumber("particleDistance", g.ParticleDistance);
+                if (g.Inflation > 0)
+                    w.WriteNumber("inflation", g.Inflation);
                 if (g.Thickness is { } thickness)
                     w.WriteNumber("thickness", thickness);
                 w.WriteString("topology", g.Topology == MeshTopology.Quads ? "quads" : "triangles");
@@ -398,6 +422,7 @@ public static partial class GarmentFile
             garment.Frozen = Bool(g, "frozen", false);
             garment.Deactivated = Bool(g, "deactivated", false);
             garment.ParticleDistance = Math.Clamp(Num(g, "particleDistance", garment.ParticleDistance), 0.3f, 20f);
+            garment.Inflation = Math.Clamp(Finite(Num(g, "inflation", garment.Inflation), garment.Inflation), 0, 100);
             if (g.TryGetProperty("thickness", out var thickness) && thickness.ValueKind == JsonValueKind.Number)
                 garment.Thickness = Math.Clamp(thickness.GetSingle(), 1f, 50f);
             garment.Topology = string.Equals(Str(g, "topology"), "quads", StringComparison.OrdinalIgnoreCase)
@@ -466,6 +491,26 @@ public static partial class GarmentFile
                     piece.MaterialId = null;
             }
             doc.Garments.Add(garment);
+        }
+        foreach (var c in Items(root, "colliders"))
+        {
+            var form = new CollisionForm();
+            form.Id = Str(c, "id") ?? form.Id;
+            form.Name = Str(c, "name") ?? form.Name;
+            form.Shape = Enum.TryParse<CollisionShape>(Str(c, "shape"), true, out var shape) ? shape : CollisionShape.Sphere;
+            form.Visible = Bool(c, "visible", true);
+            form.Collides = Bool(c, "collides", true);
+            form.Position = Vec3(c, "position", Vector3.Zero);
+            form.Rotation = Vec3(c, "rotation", Vector3.Zero);
+            form.Size = Vec3(c, "size", new Vector3(CollisionForm.DefaultSize));
+            form.Size = new Vector3(
+                Math.Clamp(Finite(form.Size.X, CollisionForm.DefaultSize), 0.001f, 20f),
+                Math.Clamp(Finite(form.Size.Y, CollisionForm.DefaultSize), 0.001f, 20f),
+                Math.Clamp(Finite(form.Size.Z, CollisionForm.DefaultSize), 0.001f, 20f));
+            form.Friction = Math.Clamp(Finite(Num(c, "friction", CollisionForm.DefaultFriction), CollisionForm.DefaultFriction), 0, 100);
+            string? garmentId = Str(c, "garment");
+            form.GarmentId = string.IsNullOrEmpty(garmentId) ? null : doc.FindGarment(garmentId)?.Id;
+            doc.Colliders.Add(form);
         }
         return doc;
     }

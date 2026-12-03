@@ -301,6 +301,8 @@ ApplicationWindow {
         "edit.invertNormals": () => App.invertNormals(),
         "edit.cutHole": () => App.cutHole(),
         "view.pinch": () => viewport.pinchMode = !viewport.pinchMode,
+        "view.pinchSmaller": () => App.stepPinchRadius(-1),
+        "view.pinchLarger": () => App.stepPinchRadius(1),
         "view.rip": () => viewport.ripMode = !viewport.ripMode,
         "view.pinBrush": () => App.pinBrush = !App.pinBrush,
         "view.handles": () => viewport.showGizmo = !viewport.showGizmo,
@@ -389,6 +391,11 @@ ApplicationWindow {
                     MenuItem { text: tr("&glTF 2.0 (.glb / .gltf)…"); onTriggered: window.startExport("gltf") }
                     MenuItem { text: tr("&FBX…"); onTriggered: window.startExport("fbx") }
                     MenuSeparator {}
+                    MenuItem { text: tr("&Unity Package…"); onTriggered: window.startExport("unity") }
+                    MenuItem { text: tr("&Godot 4 Scene…"); onTriggered: window.startExport("godot") }
+                    MenuItem { text: tr("&O3DE Asset…"); onTriggered: window.startExport("o3de") }
+                    MenuItem { text: tr("&Unreal Engine (Experimental)…"); onTriggered: window.startExport("unreal") }
+                    MenuSeparator {}
                     MenuItem { text: tr("Export Pattern as &SVG…"); onTriggered: window.startSvgExport() }
                     MenuSeparator {}
                     MenuItem { text: tr("Send to &MakeHuman"); onTriggered: makeHumanDialog.open() }
@@ -459,6 +466,13 @@ ApplicationWindow {
                 MenuItem { text: tr("Unpin Selected Vertices"); enabled: App.pinSelectionCount > 0; onTriggered: App.unpinSelectedVertices() }
                 MenuItem { text: tr("Clear Vertex Selection"); enabled: App.pinSelectionCount > 0; onTriggered: App.clearPinSelection() }
                 MenuItem { text: tr("Unpin All on Selected Garments"); onTriggered: App.unpinAll() }
+                MenuSeparator {}
+                Menu {
+                    title: tr("Collision Forms")
+                    MenuItem { text: tr("Add %1").arg(tr("Sphere")); onTriggered: App.addCollisionForm("Sphere") }
+                    MenuItem { text: tr("Add %1").arg(tr("Capsule")); onTriggered: App.addCollisionForm("Capsule") }
+                    MenuItem { text: tr("Add %1").arg(tr("Box")); onTriggered: App.addCollisionForm("Box") }
+                }
             }
             Menu {
                 title: tr("&Avatar")
@@ -909,6 +923,20 @@ ApplicationWindow {
         onAccepted: viewport.saveImage(App.imagePath(selectedFile), imageOptions.multiple, transparentBox.checked)
     }
     FileDialog {
+        id: enginePackageDialog
+        title: tr("Unity Package")
+        fileMode: FileDialog.SaveFile
+        nameFilters: [tr("Unity packages") + " (*.unitypackage)"]
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        onAccepted: App.exportToEngine("unity", selectedFile, weldBox.checked, scopeBox.currentIndex === 1)
+    }
+    FolderDialog {
+        id: engineFolderDialog
+        title: tr("Choose Export Folder")
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        onAccepted: App.exportToEngine(window.pendingExport, selectedFolder.toString(), weldBox.checked, scopeBox.currentIndex === 1)
+    }
+    FileDialog {
         id: textureDialog
         title: tr("Choose Texture")
         nameFilters: [tr("Images") + " (*.png *.jpg *.jpeg *.webp *.bmp)", tr("All files") + " (*)"]
@@ -947,7 +975,13 @@ ApplicationWindow {
 
     AppDialog {
         id: exportOptions
-        title: tr("Export %1").arg(window.pendingExport === "obj" ? "OBJ" : window.pendingExport === "fbx" ? "FBX" : "glTF")
+        title: tr("Export %1").arg(window.pendingExport === "obj" ? "OBJ"
+                                 : window.pendingExport === "fbx" ? "FBX"
+                                 : window.pendingExport === "unity" ? tr("Unity Package")
+                                 : window.pendingExport === "godot" ? tr("Godot 4")
+                                 : window.pendingExport === "o3de" ? tr("O3DE")
+                                 : window.pendingExport === "unreal" ? tr("Unreal Engine (Experimental)")
+                                 : "glTF")
         modal: true
         anchors.centerIn: parent
         standardButtons: Dialog.Ok | Dialog.Cancel
@@ -966,7 +1000,8 @@ ApplicationWindow {
             CheckBox {
                 id: riggedBox
                 property int joints: 0
-                visible: window.pendingExport !== "obj"
+                // Rigging is for glTF and FBX files only; the game-engine bundles are static meshes.
+                visible: window.pendingExport === "gltf" || window.pendingExport === "fbx"
                 enabled: joints > 0
                 text: joints > 0 ? tr("Bind to the avatar's skeleton, ready to animate (%1 joints)").arg(joints)
                                  : tr("Bind to the avatar's skeleton (load a rigged FBX or glTF body first)")
@@ -983,17 +1018,32 @@ ApplicationWindow {
                 wrapMode: Text.WordWrap
                 opacity: 0.65
                 font.pixelSize: 11
-                text: tr("Exports the garment as it currently looks in the 3D view, in metres with Y up. Set the face count with Particle distance in the Topology panel.")
+                text: window.pendingExport === "unity"
+                      ? tr("Writes a .unitypackage with the garment, textures, materials and an Editor import helper. Static mesh; no rigging.")
+                      : window.pendingExport === "godot"
+                      ? tr("Writes a Godot 4 folder with a GLB and a ready-made scene. Static mesh; no rigging.")
+                      : window.pendingExport === "o3de"
+                      ? tr("Writes an O3DE folder with an FBX, StandardPBR materials and textures. Static mesh; no rigging.")
+                      : window.pendingExport === "unreal"
+                      ? tr("Experimental: writes an Unreal folder with an FBX, textures, a Python import script and a README. Static mesh; no rigging.")
+                      : tr("Exports the garment as it currently looks in the 3D view, in metres with Y up. Set the face count with Particle distance in the Topology panel.")
             }
         }
         onAboutToShow: riggedBox.joints = App.avatarJointCount()
         onAccepted: {
-            const ext = window.pendingExport === "obj" ? ".obj" : window.pendingExport === "fbx" ? ".fbx" : ".glb"
-            exportDialog.nameFilters = window.pendingExport === "obj" ? ["Wavefront OBJ (*.obj)"]
-                                     : window.pendingExport === "fbx" ? ["Autodesk FBX (*.fbx)"]
-                                     : [tr("glTF binary") + " (*.glb)", tr("glTF separate") + " (*.gltf)"]
-            exportDialog.currentFile = exportDialog.currentFolder + "/" + App.suggestedFileName(ext)
-            exportDialog.open()
+            if (window.pendingExport === "unity") {
+                enginePackageDialog.currentFile = enginePackageDialog.currentFolder + "/" + App.suggestedFileName(".unitypackage")
+                enginePackageDialog.open()
+            } else if (window.pendingExport === "godot" || window.pendingExport === "o3de" || window.pendingExport === "unreal") {
+                engineFolderDialog.open()
+            } else {
+                const ext = window.pendingExport === "obj" ? ".obj" : window.pendingExport === "fbx" ? ".fbx" : ".glb"
+                exportDialog.nameFilters = window.pendingExport === "obj" ? ["Wavefront OBJ (*.obj)"]
+                                         : window.pendingExport === "fbx" ? ["Autodesk FBX (*.fbx)"]
+                                         : [tr("glTF binary") + " (*.glb)", tr("glTF separate") + " (*.gltf)"]
+                exportDialog.currentFile = exportDialog.currentFolder + "/" + App.suggestedFileName(ext)
+                exportDialog.open()
+            }
         }
     }
 

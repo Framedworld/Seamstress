@@ -696,7 +696,7 @@ public static class OutfitCritic
             var obstacles = scene.Doc.Garments.Where(g => g.Visible && g.Pieces.Count > 0 && !group.Contains(g)).ToList();
             var start = new Dictionary<string, Vector3[]>();
             using var solver = ClothSolver.Create(group.Select(meshFor).ToList(), obstacles.Select(meshFor).ToList(),
-                scene.Avatar?.Sdf, scene.Doc.Simulation.Clone());
+                scene.Avatar?.Sdf, scene.Doc.Simulation.Clone(), SimulationController.CollidersFor(scene.Doc));
             for (int f = 0; f < frames; f++)
             {
                 solver.Step();

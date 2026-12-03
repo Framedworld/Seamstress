@@ -43,8 +43,11 @@ public sealed partial class GarmentSession
         ClothAcceleration.Enabled = request.UseGpu;
         try
         {
+            // Collision forms are static molds around the still avatar; while the body moves they are left out (no
+            // forms are passed), as the app does for an animation.
             using var solver = ClothSolver.Create(simulated.Select(Workspace.MeshFor).ToList(),
-                obstacles.Select(Workspace.MeshFor).ToList(), anim.Field.Grid, settings);
+                obstacles.Select(Workspace.MeshFor).ToList(), anim.Field.Grid, settings,
+                SimulationController.CollidersFor(Doc, anim));
             int frames = request.Frames ?? (int)MathF.Ceiling(anim.Duration / (anim.Speed * solver.FrameDuration));
             frames = Math.Clamp(frames, 1, 20000);
             var stepTimes = new List<double>(frames);

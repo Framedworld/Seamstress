@@ -433,8 +433,15 @@ QtObject {
         check("pinch is one undo step", App.undoText === "Undo Pinch cloth")
         App.pinchFreezes = false
         // Set creases by hand is its own undo step, and the grab size is adjustable.
-        App.pinchRadiusCm = 12
-        check("pinch grab size", App.pinchRadiusCm === 12)
+        // The grab size is a saved preference: put the user's own back afterwards.
+        const pinchBefore = App.pinchRadiusCm
+        App.pinchRadiusCm = 12.5
+        check("pinch grab size", App.pinchRadiusCm === 12.5)
+        App.pinchRadiusCm = 100
+        check("pinch grab size is capped", App.pinchRadiusCm === App.maxPinchRadiusCm && App.maxPinchRadiusCm === 30)
+        App.pinchRadiusCm = 0.5
+        check("pinch grab size goes down to half a centimetre", App.pinchRadiusCm === 0.5)
+        App.pinchRadiusCm = pinchBefore
         App.setCreases()
         check("set creases is one undo step", App.undoText === "Undo Set creases")
 
@@ -518,6 +525,10 @@ QtObject {
         const errors = App.errorRevision
         check("rigged export needs a rigged body", App.avatarJointCount() === 0
               && !App.exportRiggedTo("gltf", base + "-rigged.glb", true, false, true) && App.errorRevision === errors + 1)
+        check("export godot", App.exportToEngine("godot", folder + "/godot", true, false))
+        check("export o3de", App.exportToEngine("o3de", folder + "/o3de", true, false))
+        check("export unity", App.exportToEngine("unity", folder + "/smoke.unitypackage", true, false))
+        check("export unreal", App.exportToEngine("unreal", folder + "/unreal", true, false))
         App.newDocument()
         check("reopen", App.open(base + ".garment.json") && scene().pieces.length === 7)
         check("reopened with its hole", scene().pieces.filter(p => p.holes !== undefined).length === 1)
@@ -542,6 +553,33 @@ QtObject {
         check("avatar body setting stored", Math.abs(JSON.parse(App.avatarShape()).gender - 0.9) < 1e-6)
         App.resetAvatarShape()
         check("avatar body reset", JSON.parse(App.avatarShape()).gender === 0.5)
+        App.addCollisionForm("Sphere")
+        let forms = JSON.parse(App.collisionForms())
+        check("collision form added", forms.length === 1 && forms[0].selected && forms[0].shape === "Sphere")
+        const formId = forms[0].id
+        const startX = forms[0].x
+        const startSize = forms[0].sx
+        check("collision form gizmo begins", App.gizmoBegin())
+        App.gizmoMove(0.1, 0, 0, false)
+        App.gizmoEnd()
+        forms = JSON.parse(App.collisionForms())
+        check("collision form moved with gizmo", Math.abs(forms[0].x - (startX + 0.1)) < 1e-4)
+        check("collision form scale begins", App.gizmoBeginScale())
+        App.gizmoScale("u", 2, false)
+        App.gizmoEnd()
+        forms = JSON.parse(App.collisionForms())
+        check("collision form scaled with gizmo", Math.abs(forms[0].sx - startSize * 2) < 1e-4)
+        App.updateCollisionForm(formId, "Test form", 0, 1, 0, 0, 0, 0, 0.2, 0.2, 0.2, 40, "", true, false)
+        forms = JSON.parse(App.collisionForms())
+        check("collision form edited", forms[0].name === "Test form" && Math.abs(forms[0].sx - 0.2) < 1e-6 && !forms[0].collides)
+        App.selectCollider(formId)
+        check("collision form selected", JSON.parse(App.selection()).kind === "collider")
+        App.deleteCollisionForm(formId)
+        check("collision form deleted", JSON.parse(App.collisionForms()).length === 0)
+        App.setGarmentInflation(50)
+        check("garment inflation set", JSON.parse(App.selection()).garment.inflation === 50)
+        App.setGarmentInflation(0)
+        check("garment inflation cleared", JSON.parse(App.selection()).garment.inflation === 0)
 
         // What artists share: the picture asked for in run(), rendered at twice the view's size, and the pattern as SVG.
         check("picture of the 3D view saved", imageSaved && imageWidth === imageExpected.width && imageHeight === imageExpected.height && imageWidth > 0)

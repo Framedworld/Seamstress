@@ -101,7 +101,8 @@ public sealed class SimulationController : IDisposable
         Seamstress.Core.Editing.Attachments.Prepare(doc, _workspace.MeshFor);
         var active = simulated.Select(g => _workspace.MeshFor(g)).ToList();
         var obstacles = doc.Garments.Where(g => g.Visible && !g.Deactivated && !simulated.Contains(g)).Select(g => _workspace.MeshFor(g)).ToList();
-        var solver = ClothSolver.Create(active, obstacles, motion != null ? collider : _avatar()?.Sdf, settings ?? doc.Simulation.Clone());
+        var colliders = CollidersFor(doc, motion);
+        var solver = ClothSolver.Create(active, obstacles, motion != null ? collider : _avatar()?.Sdf, settings ?? doc.Simulation.Clone(), colliders);
         AppLog.Write($"Simulating {solver.ParticleCount} particles on {solver.BackendName}.");
         _garments.Clear();
         foreach (var g in simulated)
@@ -110,6 +111,14 @@ public sealed class SimulationController : IDisposable
         _runner.Start();
         return null;
     }
+
+    /// <summary>
+    /// The document's collision forms for a run, copied so edits during the run do not reach the solver. Forms are
+    /// static molds placed around the still avatar: while an animation (a moving body) runs they would stay where
+    /// the body was and catch the cloth as the body moves away, so they are turned off for that run.
+    /// </summary>
+    public static List<CollisionForm> CollidersFor(Document doc, IBodyMotion? motion = null)
+        => motion != null ? new List<CollisionForm>() : doc.Colliders.Select(c => c.Clone()).ToList();
 
     /// <summary>Copies the newest simulated frame into the document. Returns true when something changed.</summary>
     public bool Pump(bool force = false)
@@ -135,7 +144,12 @@ public sealed class SimulationController : IDisposable
     }
 
     /// <summary>Takes hold of the simulated cloth nearest to a point in the 3D view (metres). Needs a running simulation.</summary>
-    public void BeginPinch(System.Numerics.Vector3 point, float radius = 0.05f) => _runner?.Solver.BeginPinch(point, radius);
+    public void BeginPinch(System.Numerics.Vector3 point, float radius = 0.05f, string? pieceId = null)
+        => _runner?.Solver.BeginPinch(point, radius, pieceId);
+
+    public void SetPinchRadius(float radius) => _runner?.Solver.SetPinchRadius(radius);
+
+    public int PinchedParticleCount => _runner?.Solver.PinchedParticleCount ?? 0;
 
     /// <summary>Moves the held cloth towards a new position.</summary>
     public void MovePinch(System.Numerics.Vector3 target) => _runner?.Solver.MovePinch(target);
@@ -167,5 +181,12 @@ public sealed class SimulationController : IDisposable
         }
     }
 
-    public void Dispose() => _runner?.Dispose();
+    public void Dispose()
+    {
+        var runner = _runner;
+        _runner = null;
+        if (runner == null)
+            return;
+        runner.Dispose(); // stops the thread and frees the solver's GPU buffers
+    }
 }

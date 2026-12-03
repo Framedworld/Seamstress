@@ -230,7 +230,7 @@ public sealed partial class McpToolRegistry
                 ["pieceId"] = Prop("string", "Piece to grab."),
                 ["x"] = Prop("number", "Point to grab, in the piece's pattern cm."),
                 ["y"] = Prop("number", "Point to grab, in the piece's pattern cm."),
-                ["radiusCm"] = Prop("number", "How much cloth is grabbed round the point (default 5)."),
+                ["radiusCm"] = Prop("number", "How much cloth is grabbed round the point (default 5; a drag holds at most 30)."),
                 ["offsetCm"] = NumArrayProp("World pull [dx, dy, dz] in cm (y up, z towards the front of the avatar)."),
                 ["outCm"] = Prop("number", "Pull along the cloth's own outward normal at the point, in cm (negative pushes it in). Added to offsetCm."),
                 ["steps"] = Prop("integer", "The pull is made in this many moves, simulating between them (default 4)."),

@@ -825,7 +825,8 @@ public partial class AppController : INotifyPropertyChanged
     {
         if (_simulation.IsRunning)
             StopSimulation();
-        return _workspace.BeginPlacementEdit(_workspace.SelectedPieces.Count == 1 ? Lang.T("Scale piece") : Lang.T("Scale pieces"));
+        return _workspace.BeginPlacementEdit(_workspace.SelectedColliderId != null ? null
+            : _workspace.SelectedPieces.Count == 1 ? Lang.T("Scale piece") : Lang.T("Scale pieces"));
     }
 
     /// <summary>Scale handles: <paramref name="axis"/> is "x", "y" or "z", or anything else to scale evenly.</summary>
@@ -863,18 +864,6 @@ public partial class AppController : INotifyPropertyChanged
     // and stopped again shortly after the cloth is let go, so the whole pinch is a single undo step.
     private bool _pinchStartedSimulation;
     private bool _pinching;
-    private double _pinchRadiusCm = 5;
-
-    /// <summary>How much cloth a pinch takes hold of: everything within this many centimetres of the grabbed point.</summary>
-    public double PinchRadiusCm
-    {
-        get => _pinchRadiusCm;
-        set
-        {
-            double v = Math.Clamp(Math.Round(value), 1, 30);
-            if (v != _pinchRadiusCm) { _pinchRadiusCm = v; Notify(); }
-        }
-    }
     private string? _pinchGarmentId;
     private bool _pinchFreezes;
 
@@ -928,7 +917,7 @@ public partial class AppController : INotifyPropertyChanged
         }
         _pinching = true;
         _pinchGarmentId = garment.Id;
-        _simulation.BeginPinch(new Vector3((float)x, (float)y, (float)z), (float)(_pinchRadiusCm / 100.0));
+        _simulation.BeginPinch(new Vector3((float)x, (float)y, (float)z), (float)(PinchRadiusCm / 100.0));
         StatusText = Lang.T("Pinching — drag to pull the cloth, release to let it settle.");
         return true;
     }
@@ -973,8 +962,6 @@ public partial class AppController : INotifyPropertyChanged
         if (_avatarTask is { IsCompleted: true })
             FinishAvatar();
         AnimationTick();
-
-        if (!_simulation.IsRunning)
 
         if (!_simulation.IsRunning)
         {
@@ -1298,6 +1285,24 @@ public partial class AppController : INotifyPropertyChanged
 
     public string TemplateNames() => string.Join("|", Templates.Names);
 
+    public void AddCollisionForm(string shape)
+    {
+        if (Enum.TryParse<CollisionShape>(shape, true, out var kind))
+            _workspace.AddCollisionForm(kind);
+    }
+
+    public void SelectCollider(string id) => _workspace.SelectCollider(id);
+
+    public void UpdateCollisionForm(string id, string name, double x, double y, double z,
+        double rx, double ry, double rz, double sx, double sy, double sz, double friction, string garmentId, bool visible, bool collides)
+        => _workspace.UpdateCollisionForm(id, name, new Vector3((float)x, (float)y, (float)z),
+            new Vector3((float)rx, (float)ry, (float)rz), new Vector3((float)sx, (float)sy, (float)sz),
+            (float)friction, string.IsNullOrEmpty(garmentId) ? null : garmentId, visible, collides);
+
+    public void FitCollisionForm(string id) => _workspace.FitCollisionForm(id);
+
+    public void DeleteCollisionForm(string id) => _workspace.DeleteCollisionForm(id);
+
     public void AddGroup() => _workspace.AddGroup();
     public void GroupSelection()
     {
@@ -1359,6 +1364,12 @@ public partial class AppController : INotifyPropertyChanged
         StatusText = value
             ? Lang.F("“{0}” is frozen: it holds still, and the garments you simulate collide with it.", name)
             : Lang.F("“{0}” can move again.", name);
+    }
+
+    public void SetGarmentInflation(double value)
+    {
+        if (_workspace.ActiveGarment is { } garment)
+            _workspace.SetGarmentInflation(garment.Id, (float)value);
     }
     public void SetGarmentThicknessEnabled(string garmentId, bool enabled) => _workspace.SetGarmentThicknessEnabled(garmentId, enabled);
     public void SetGarmentThickness(string garmentId, double millimetres) => _workspace.SetGarmentThickness(garmentId, (float)millimetres);
@@ -1522,15 +1533,21 @@ public partial class AppController : INotifyPropertyChanged
         return ExportScene.SafeName(name) + extension;
     }
 
-    private ExportScene BuildExport(bool weld, bool activeOnly)
-        => BuildExport(weld, activeOnly && _workspace.ActiveGarment is { } active ? new[] { active.Id } : null);
+    private ExportScene BuildExport(bool weld, bool activeOnly, bool engine = false)
+        => BuildExport(weld, activeOnly && _workspace.ActiveGarment is { } active ? new[] { active.Id } : null, engine);
 
     /// <param name="garmentIds">The garments to export, hidden or not; null exports the visible ones.</param>
-    private ExportScene BuildExport(bool weld, IReadOnlyCollection<string>? garmentIds)
+    private ExportScene BuildExport(bool weld, IReadOnlyCollection<string>? garmentIds, bool engine = false)
     {
         if (_simulation.IsRunning)
             StopSimulation();
-        var options = new ExportOptions { WeldSeams = weld, GarmentIds = garmentIds };
+        var options = new ExportOptions
+        {
+            WeldSeams = weld,
+            GarmentIds = garmentIds,
+            CorrectInsideOut = engine,
+            IncludeThickness = engine,
+        };
         var scene = ExportScene.Build(_workspace.Document, _workspace.MeshFor, options);
         if (scene.Meshes.Count == 0)
             throw new InvalidOperationException(Lang.T("There is nothing to export: no visible garment has any pieces."));
@@ -1739,8 +1756,49 @@ public partial class AppController : INotifyPropertyChanged
     /// <summary>Multiplier on how fast the 3D camera follows the mouse (orbiting and panning); 1 is the usual speed.</summary>
     public double MouseSensitivity => _settings.MouseSensitivity;
 
+    /// <summary>
+    /// How much cloth a pinch takes hold of: everything within this many centimetres of the grabbed point. Saved in
+    /// the settings; changing it while cloth is held takes hold again at the new size.
+    /// </summary>
+    public double PinchRadiusCm
+    {
+        get => Math.Clamp(_settings.PinchRadiusCm, AppSettings.MinPinchRadiusCm, AppSettings.MaxPinchRadiusCm);
+        set
+        {
+            double v = Math.Clamp(value, AppSettings.MinPinchRadiusCm, AppSettings.MaxPinchRadiusCm);
+            if (double.IsNaN(v) || Math.Abs(v - PinchRadiusCm) < 1e-9)
+                return;
+            _settings.PinchRadiusCm = v;
+            _simulation.SetPinchRadius((float)(v / 100));
+            TrySaveSettings();
+            Notify();
+        }
+    }
+
+    /// <summary>Particles the pinch holds right now (0 when nothing is held).</summary>
+    public int PinchedParticleCount => _simulation.PinchedParticleCount;
+
+    public double MinPinchRadiusCm => AppSettings.MinPinchRadiusCm;
+
+    public double MaxPinchRadiusCm => AppSettings.MaxPinchRadiusCm;
+
+    public void StepPinchRadius(int direction)
+    {
+        double step = Imperial ? 0.25 * 2.54 : 0.5;
+        double value = Math.Clamp(PinchRadiusCm + Math.Sign(direction) * step,
+            AppSettings.MinPinchRadiusCm, AppSettings.MaxPinchRadiusCm);
+        if (Math.Abs(value - PinchRadiusCm) < 1e-9)
+            return;
+        _settings.PinchRadiusCm = value;
+        _simulation.SetPinchRadius((float)(value / 100));
+        TrySaveSettings();
+        Notify(nameof(PinchRadiusCm));
+        string size = Imperial ? (value / 2.54).ToString("0.00") + " in" : value.ToString("0.0") + " cm";
+        StatusText = Lang.F("Pinch size: {0}", size);
+    }
+
     public void SavePreferences(string userFolder, string baseMesh, string command, string renderer, int textureResolution, string author, string license,
-        string units, double gridSizeCm, double snapStepCm, string language, double mouseSensitivity)
+        string units, double gridSizeCm, double snapStepCm, double pinchRadiusCm, string language, double mouseSensitivity)
     {
         bool baseChanged = _settings.MakeHumanBaseMesh != LocalPath(baseMesh.Trim());
         _settings.MakeHumanUserFolder = LocalPath(userFolder.Trim());
@@ -1756,6 +1814,8 @@ public partial class AppController : INotifyPropertyChanged
         double Chosen(double cm) => !(cm > 0) || Math.Abs(cm - standard) < 0.01 ? 0 : Math.Clamp(cm, 0.1, 1000);
         _settings.GridSize = Chosen(gridSizeCm);
         _settings.SnapStep = Chosen(snapStepCm);
+        _settings.PinchRadiusCm = Math.Clamp(pinchRadiusCm, AppSettings.MinPinchRadiusCm, AppSettings.MaxPinchRadiusCm);
+        _simulation.SetPinchRadius((float)(_settings.PinchRadiusCm / 100));
         _settings.MouseSensitivity = Math.Clamp(mouseSensitivity, AppSettings.MinMouseSensitivity, AppSettings.MaxMouseSensitivity);
         Startup.Units = null;
         _settings.Language = Lang.Languages.Any(l => l.Code == language) ? language : Lang.English;
@@ -1798,6 +1858,7 @@ public partial class AppController : INotifyPropertyChanged
         Notify(nameof(GridSizeCm));
         Notify(nameof(SnapStepCm));
         Notify(nameof(MouseSensitivity));
+        Notify(nameof(PinchRadiusCm));
         Notify(nameof(MakeHumanLinked));
     }
 
@@ -1810,7 +1871,8 @@ public partial class AppController : INotifyPropertyChanged
     public string PathFromUrl(string url) => LocalPath(url);
 
     /// <summary>Folder the automated check writes its files into.</summary>
-    public string StartupFolderUrl => Startup.Screenshot == null ? "" : ViewportSync.ToUrl(Path.GetDirectoryName(Startup.Screenshot)!);
+    public string StartupFolderUrl => Startup.SmokeFolder != null ? ViewportSync.ToUrl(Startup.SmokeFolder)
+        : Startup.Screenshot == null ? "" : ViewportSync.ToUrl(Path.GetDirectoryName(Startup.Screenshot)!);
 
     // ---------------------------------------------------------------- session logs
 

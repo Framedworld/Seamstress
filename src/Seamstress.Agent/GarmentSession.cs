@@ -272,7 +272,8 @@ public sealed partial class GarmentSession
         ClothAcceleration.Enabled = useGpu;
         try
         {
-            using var solver = ClothSolver.Create(simMeshes, obsMeshes, ActiveAvatar?.Sdf, settings);
+            using var solver = ClothSolver.Create(simMeshes, obsMeshes, ActiveAvatar?.Sdf, settings,
+                SimulationController.CollidersFor(Doc));
             var sw = Stopwatch.StartNew();
             for (int f = 0; f < frames; f++)
             {
