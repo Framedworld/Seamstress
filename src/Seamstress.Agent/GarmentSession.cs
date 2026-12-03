@@ -241,7 +241,10 @@ public sealed partial class GarmentSession
         };
     }
 
-    public object RunSimulation(string? garmentId, int frames, bool allGarments, bool useGpu, bool selfCollision, int substeps)
+    /// <param name="alongside">Other garments simulated with <paramref name="garmentId"/> (a jacket a hood is pulled over).</param>
+    /// <param name="beforeFrame">Called before each frame with the solver and the frame's number (to move a hand).</param>
+    public object RunSimulation(string? garmentId, int frames, bool allGarments, bool useGpu, bool selfCollision, int substeps,
+        IReadOnlyCollection<string>? alongside = null, Action<ClothSolver, int>? beforeFrame = null)
     {
         var targets = new List<Garment>();
         var obstacles = new List<Garment>();
@@ -250,7 +253,7 @@ public sealed partial class GarmentSession
             if (!g.Visible || g.Deactivated || g.Pieces.Count == 0)
                 continue;
             bool sim = !g.Frozen && (allGarments
-                || (garmentId != null ? g.Id == garmentId : (Workspace.ActiveGarment?.Id == g.Id || g.SimulateWithOthers)));
+                || (garmentId != null ? g.Id == garmentId || alongside?.Contains(g.Id) == true : (Workspace.ActiveGarment?.Id == g.Id || g.SimulateWithOthers)));
             if (sim) targets.Add(g);
             else obstacles.Add(g);
         }
@@ -272,7 +275,10 @@ public sealed partial class GarmentSession
             using var solver = ClothSolver.Create(simMeshes, obsMeshes, ActiveAvatar?.Sdf, settings);
             var sw = Stopwatch.StartNew();
             for (int f = 0; f < frames; f++)
+            {
+                beforeFrame?.Invoke(solver, f);
                 solver.Step();
+            }
             sw.Stop();
 
             // Write draped positions back into the document pieces; hard parts on them are carried along.
@@ -392,10 +398,10 @@ public sealed partial class GarmentSession
     /// using <see cref="PngWriter"/> — no GPU/Qt window required.
     /// </summary>
     public void RenderDrapePreviewPng(string outputPath, int width = 960, int height = 480,
-        IReadOnlyList<PreviewView>? views = null, Vector3? focus = null, float? spanMetres = null, bool showBody = true)
+        IReadOnlyList<PreviewView>? views = null, Vector3? focus = null, float? spanMetres = null, bool showBody = true, bool outlines = true)
     {
         views ??= new[] { PreviewRenderer.Named["front"], PreviewRenderer.Named["side"], PreviewRenderer.Named["back"] };
-        PreviewRenderer.Render(Doc, Workspace.MeshFor, ActiveAvatar?.Mesh, outputPath, width, height, views, focus, spanMetres, showBody);
+        PreviewRenderer.Render(Doc, Workspace.MeshFor, ActiveAvatar?.Mesh, outputPath, width, height, views, focus, spanMetres, showBody, outlines);
     }
 
     private static (byte R, byte G, byte B) ParseHex(string hex)

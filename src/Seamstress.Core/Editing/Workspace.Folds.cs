@@ -23,6 +23,49 @@ public sealed partial class Workspace
         return made!;
     }
 
+    /// <summary>A fold line to add with <see cref="AddFoldLinesKeepingShape"/>.</summary>
+    public sealed record FoldLineSpec(string PieceId, IReadOnlyList<PatternPoint> Points, float FoldAngle, bool Valley, float Strength, string? Name);
+
+    /// <summary>
+    /// Adds fold lines to draped pieces as one undo step, keeping their shape: each piece is meshed again to follow its
+    /// new lines and its drape, creases and pins are carried to the new mesh through the 2D pattern (as switching quality
+    /// does), so the garment folds along them when simulated on from where it is. Lines named with
+    /// <paramref name="replacePrefix"/> already on those pieces are taken off first. Lines that cannot be drawn (off the
+    /// piece) are skipped; returns the lines added.
+    /// </summary>
+    public List<InternalLine> AddFoldLinesKeepingShape(IReadOnlyList<FoldLineSpec> lines, string? replacePrefix = null, string? undoName = null)
+    {
+        var added = new List<InternalLine>();
+        if (lines.Count == 0 && replacePrefix == null)
+            return added;
+        var pieceIds = lines.Select(l => l.PieceId).ToHashSet();
+        ChangeMeshes(undoName ?? Lang.T("Add fold lines"), doc =>
+        {
+            if (replacePrefix != null)
+            {
+                foreach (var id in pieceIds)
+                    doc.FindPiece(id)?.InternalLines.RemoveAll(l => l.Name?.StartsWith(replacePrefix, StringComparison.Ordinal) == true);
+            }
+            foreach (var spec in lines)
+            {
+                var piece = doc.FindPiece(spec.PieceId);
+                if (piece == null)
+                    continue;
+                try
+                {
+                    var line = PatternFolds.AddLine(piece, spec.Points, spec.FoldAngle, spec.Valley, spec.Strength);
+                    line.Name = spec.Name;
+                    added.Add(line);
+                }
+                catch (ArgumentException)
+                {
+                    // Off the piece, or too short once clipped to it: left out.
+                }
+            }
+        });
+        return added;
+    }
+
     /// <summary>Changes an internal line's fold; values left null stay as they are.</summary>
     public bool SetInternalLineFold(string pieceId, string lineId, float? foldAngle, bool? valley, float? strength)
     {

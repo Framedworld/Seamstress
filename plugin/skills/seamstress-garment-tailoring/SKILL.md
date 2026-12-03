@@ -2,9 +2,10 @@
 name: seamstress-garment-tailoring
 description: >-
   Build layered, sewn and draped outfits on a custom avatar in Seamstress through its MCP server or a Python script:
-  loading and measuring the body, fitted templates, drafting patterns, sewing, layering garments, pockets and trim,
-  sleeves, hoods, hardware, stiffness and shaped folds (pull_cloth, set_creases), textures and verification. Use when
-  designing, fitting or polishing clothing in Seamstress.
+  reading a concept, loading and measuring the body, fitted templates, drafting, sewing, layering with frozen garments,
+  fold lines (cuffs, collars, creases), hoods, pockets and trim, hardware, shaped folds (pull_cloth, drag,
+  set_creases), wrinkles matched from a reference picture (match_wrinkles), textures, and checking the result
+  (critique_outfit, compare_to_reference). Use when designing, fitting or polishing clothing in Seamstress.
 ---
 
 <!-- Generated from docs/skills/seamstress-garment-tailoring/SKILL.md by plugin/scripts/sync_skill.py. Do not edit this copy: edit
@@ -14,10 +15,28 @@ description: >-
 
 # Seamstress garment tailoring
 
-Worked example: `samples/gus-mechanic/scripts/build.py` builds Gus's mechanic outfit (canvas trousers with cargo
-pockets, tee, hoodie with its hood down, open canvas jacket with pushed-up sleeves, straps, holster, hardware) in
-stages that can be re-run one at a time: about 80 seconds, plus a minute for `paint.py` to paint each piece. Tool
+Worked example: `samples/gus-mechanic/scripts/build.py` builds Gus's mechanic outfit from his concept art
+(`.dream-loop/concept.png`): canvas cargo trousers with knee panels, a black tee, a charcoal zip hoodie whose hood
+lies pushed down over the jacket's collar, and an open canvas jacket with sleeves ending mid-forearm in turned-up cuffs,
+chest pockets, a name patch, pens and snaps, plus a shop rag. Stages `pants tee hoodie jacket trim hood accessories
+check paint finish` each save a project and can be re-run alone; the whole build takes about 3-4 minutes. Tool
 reference: `docs/MCP.md`.
+
+## How to work
+
+- **Read the concept before building.** Crop it (neck, sleeves, waist, legs) and say in words what each garment does
+  and how they relate: "the hood comes up out of the hoodie inside the jacket and lies over its collar", "sleeves
+  pushed to just below the elbow with chunky rolls", "three or four folds stacked on the boots". The relationships are
+  what people notice; a layer that reads as part of the wrong garment is wrong however good its folds are.
+- **Build from the skin out**, one layer per stage, each saved, so a stage can be redone without the rest.
+- **Look after every stage**: `render_preview` of the whole figure, then close-ups (`focusPieceId`, `spanCm`) of the
+  places that matter, front, side and back. Read `openSeams`, peak speed and the critic's list; do not trust one view.
+- **Change one thing at a time** and keep the last good version (a copy of the script or the project). When a result
+  someone liked gets lost in later changes, go back to it and bring the new things in one by one.
+- **When the same idea fails twice, find out why before a third try.** Render the intermediate states (after each
+  pull, before the settle) and work out what the solver is doing. Many failures here were the method, not the numbers:
+  a straight seam that cannot cup a head, layers that force cloth to one side, a pull that moves cloth through what
+  is in its way.
 
 ## Start
 
@@ -27,13 +46,13 @@ reference: `docs/MCP.md`.
    after a restart.
 2. Check `live_link` (or `liveLink` in the summary): with the Seamstress window open, the tools work on the user's
    open project, live. They watch, each call is one undo step, and `simulate` drapes in their window. Ask before
-   `open_project` or `new_project` there (refused over unsaved changes). Building a whole outfit from scratch is
-   better headless: script it with `scripts/mcp.py` (a stdio client, headless unless `live=True`) in stages that each
-   save a project, then open the result in the window.
+   `open_project` or `new_project` there (refused over unsaved changes). Build a whole outfit headless with
+   `scripts/mcp.py` (a stdio client, headless unless `live=True`), then load the result into the window with a live
+   client's `open_project`.
 3. `load_avatar` takes OBJ, binary FBX or glTF/GLB directly and reports which meshes it used and skipped. Drape on the
    pose the garment will be skinned to (the file's rest pose); use `step_pose` only for a different final pose.
-4. Read the `tape` block it returns: girths per leg and arm, crotch, armpit and neck heights, arm axis and droop, and
-   `shoulderRidge` (the height a shoulder seam has to clear at each distance from the centre line).
+4. Read the `tape` block it returns: girths per leg and arm, crotch, armpit and neck heights, arm axis, droop and
+   length, and `shoulderRidge`. The arm's `axis` and `lengthCm` place sleeves and turn-ups.
 
 ## Templates first
 
@@ -41,14 +60,14 @@ reference: `docs/MCP.md`.
 named edges and points, ready for patches and pulls. Each template goes one layer above what is already worn, with a
 body offset just clear of it. Draft by hand only what no template covers.
 
-- Options: `easePercent` (negative for a close under-layer), `extraLengthCm`, `particleDistance`, `sleeves` (`none`
-  to add your own with `add_tube`), `hood`, `openFront` + `frontGapCm`. Trousers also take `outseamBackCm` (moves the
-  side seam back so pockets on the front's outer edge sit on the side of the leg) and `hemGirthCm` (a narrow opening;
-  started inside a high shoe it tangles, so keep it wider than the shoe).
-- Trousers: `easePercent` about 3. Roomier than that reads as a costume, not workwear. Add `extraLengthCm` (about 9)
-  when the hems should stack on the shoes.
-- A hoodie under a jacket: `easePercent: -4`, `extraLengthCm: -4`, `bend` about 62, so it lies close and smooth. Then
-  raise the jacket's `bodyOffsetMm` by 2-3 mm so it clears the hoodie's folds at the armholes.
+- Options: `easePercent` (negative for a close under-layer), `extraLengthCm`, `particleDistance`, `sleeves` (`none`,
+  `short`, `long`; `none` to add your own with `add_tube`), `hood`, `openFront` + `frontGapCm`. Trousers also take
+  `outseamBackCm` (moves the side seam back so pockets on the front's outer edge sit on the side of the leg) and
+  `hemGirthCm` (a narrow opening; started inside a high shoe it tangles, so keep it wider than the shoe).
+- Real layers under a jacket: a tee and a hoodie with sleeves (`sleeves: "short"` when the jacket's sleeves are pushed
+  up, so nothing shows below them). A hoodie under a jacket: `easePercent: -4`, `extraLengthCm: -4`, `bend` about 62,
+  `hood: false` (the hood goes on later, over the jacket's collar).
+- Trousers: `easePercent` 3-4. Roomier reads as a costume. `extraLengthCm` about 8 for hems that stack on the shoes.
 - Template canvas starts at `bend` 78 and 3 mm. Raise it for stiff workwear (see Stiffness).
 
 ## Drafting by hand
@@ -58,135 +77,196 @@ body offset just clear of it. Draft by hand only what no template covers.
 - Name every edge you will sew (`edge` on the point it leaves). Use the same names on front and back
   (`side_l`, `side_r`, `sh_l`, `sh_r`) and sew them with one `sew_named` call.
 - Leave `reversed` out: the direction that does not twist is worked out from where the pieces are.
-- An edge sews to one other edge. To sew one long edge to several pieces (a cowl to back and fronts), add points along
-  it so each stretch is its own edge.
+- An edge sews to one other edge. To sew one long edge to several pieces, add points along it so each stretch is its
+  own edge.
 - A back piece's own pattern x runs the other way (pattern x = -body x). This applies to everything that takes a point
   on a piece, such as `add_patch` and `pull_cloth`.
+- `arrange_piece_3d` places a piece in 3D before it drapes: position, rotation (degrees about X, then Y, then Z, world
+  axes) and `curvature` (a cylindrical wrap; its sign decides which way it curls). To tilt a piece within its own
+  plane, rotate about its local Z first and convert (`Workspace.ToEuler`); rotating the result in place moves the
+  pivot, so place it by a known point (the back of a neckline) rather than its centre.
 
-Hand-drafted fit that worked on a heavy build (Gus: chest 114, hips 120, thigh 57):
-- Tee: +5% at chest, tapered at the waist with a curved side seam; spare width there bunches and pokes through the
-  jacket. Neck opening clearly larger than the neck base.
-- Jacket: +15% at chest, drop shoulder, shoulder seam drafted 2 cm above `shoulderRidge` plus the body offset;
-  armholes ending 4-5 cm below the armpit.
-- On a belly the trouser front waist settles under it, about 7 cm lower than drafted: check where it landed before
-  placing the tee and jacket hems.
+## Layering: freeze what is finished
 
-## Layering: body offset, not fake thickness
-
-Keep fabric `thickness` real and give each garment worn over another a `bodyOffsetMm`: the offset of the layer below,
-plus its thickness, plus a little air. Templates and `add_patch` trim set this themselves; the table is for garments
-you create by hand.
+- **Assemble each layer over the body first, then freeze what is under it and let it settle again.** A garment frozen
+  (`set_garment` `frozen: true`) holds still and is always collided with, so the next layer lies on the real cloth
+  under it instead of just keeping a body offset. Freeze *before* the next layer is sewn together and its flat pieces,
+  placed round the body, get trapped against the frozen cloth: seams 15-18 cm open. Order per layer: drape it, freeze
+  the layers under it, simulate it again. Add sleeves before freezing what they pass over.
+- **Unfreeze what must move past the garment you are draping.** Trim sewn onto trousers drapes on the frozen trousers;
+  but a belt loop under a frozen hoodie hem, or a hood sewn under a frozen jacket's neckline, is pushed off its stitch
+  line. Freeze only the layers the new one should rest on.
+- Keep fabric `thickness` real and give each hand-made garment worn over another a `bodyOffsetMm`: the offset of the
+  layer below, plus its thickness, plus a little air. Templates and `add_patch` set this themselves.
 
 | Garment | thickness | bodyOffsetMm |
 |---|---|---|
 | Canvas trousers | 3.2 | 0 |
 | Tee (over the waistband) | 1.6 | 3.5 |
-| Canvas jacket | 3.2 | 8.5-11 |
-| Hood roll, cowl | 4 | 11+ |
+| Canvas jacket | 3.2 | 8.5-13 |
+| Jacket collar | 3.4 | about 21 |
+| Hood roll, hood | 3.2-4.6 | 22+ |
 | Hanging accessories | 1.6-3 | 9.5+ |
 
-With offsets in place simulate with `selfCollision: false`: it is several times faster. Turn it on for:
-- trim on a loose host: cargo pockets on roomy trousers get poked through by the trousers' own folds unless the
-  trim's simulate has `selfCollision: true`;
-- cloth that must not pass through itself, such as trouser hems stacking on boots.
-
-Self-collision works off overlaps gradually, so a drape made without it can be simulated with it (Gus's jacket
-against the whole outfit: about 30 ms a frame, settling within a second). It used to throw such cloth apart at
-10+ m/s. Keep it off for pieces sewn by one edge that overhang their host (collars, facings), which crumple.
-
-The project's own `simulation.selfCollision` is what the app uses when someone presses Simulate or pinches; the
-MCP `simulate` call's flag does not change it. A garment with `"frozen": true` in the project is never simulated
-and is always collided with, even with self-collision off: the app's ❄ button in Layers, for building a layer
-over finished ones.
-
-Garment-level `thicknessMm` is also what makes cloth render as a shell rather than a paper-thin sheet.
+- **Layer order decides which side cloth ends up on.** Between garments on different layers the solver always puts the
+  higher layer outside the lower one. On the same layer it keeps each bit of cloth on the side it is already on. A
+  garment that is both inside and outside another (a pushed-down hood: its base inside the jacket's neckline, its body
+  over the jacket's back) must be on the same layer while it moves, and moved to the outer layer once settled:
+  `tuck_layers` and the critic treat the lower layer as the inner one and would tuck it under.
+- `selfCollision` on `simulate` turns on cloth-to-cloth contact between everything simulated. Use it for trim on a
+  loose host and hems stacking on boots. Do not run a whole jacket with it after it has doubled-over parts (turned-up
+  cuffs, folded collars): it puffs up and opens its seams. Prefer frozen layers.
+- The project's own `simulation.selfCollision` is what the app uses when someone presses Simulate; the MCP flag does
+  not change it.
 
 ## Sewing and simulating
 
 - One `simulate` at the fabric's real friction is enough: a piece slides freely until its own seams have closed.
-- Read `openSeams` after every simulate. It names the seam, the gap and the likely cause:
-  wrong way round (`reverse_seam`), blocked or too short (add ease, move the seam clear of the body), or `advice`
-  saying the cloth was still moving (simulate again). A gap equal to a body part's width means the piece cannot get
-  round it.
-- A tube must be wider than the limb plus the room the garment keeps for the layers under it
-  (`2 * pi * (bodyOffset + thickness + 2 mm)`). `add_tube` with `limb` returns `fitWarning` with the minimum.
-- Open fronts: sew a temporary stay strip between the two front edges, then simulate and shape everything on that
-  garment (sleeves, pulls) before you `delete_piece` the stay. Any simulation of the garment after that swings the
-  fronts open. Then add trim.
-- Pushed-up sleeves: `add_tube` the sleeve (`shrinkWarp: 0.92`) and a cuff sewn to its end, simulate, `pin_piece` the
-  cuffs, lengthen only the sleeve, simulate, unpin. The cloth has nowhere to go but into folds. Without the pin the
-  cuff slides to the wrist. Canvas: `shrinkWarp` about 1.14, `shrinkWeft` 1.06, `bend` 90+, for a few broad rolls;
-  pushed harder (1.25+) it crumples into small ripples like a sweater. A soft knit takes `shrinkWarp` 1.3, `bend` 70.
-- The simulation does not give the same result twice. Give loose cloth (a hanging rag) enough frames to settle every
-  time rather than tuning numbers to one lucky run.
+- Read `openSeams` after every simulate: wrong way round (`reverse_seam`), blocked or too short (add ease, move the
+  seam clear of the body), or still moving (simulate again). A gap equal to a body part's width means the piece cannot
+  get round it.
+- A tube must be wider than the limb plus the room the garment keeps for the layers under it. `add_tube` with `limb`
+  returns `fitWarning` with the minimum; a cuff cut tighter than the forearm to make it grip does not close (seams
+  14 cm open).
+- Open fronts: sew a temporary stay strip between the two front edges, simulate and shape everything on that garment,
+  then `delete_piece` the stay. The front gap (`frontGapCm` on the hoodie and the jacket) sets how much of the layer
+  under shows; the hoodie's front edges showing beside the zip is part of what makes its hood read as the hoodie's.
+- The simulation does not give the same result twice. Give loose cloth enough frames to settle every time rather than
+  tuning numbers to one lucky run.
+
+## Fold lines
+
+`add_internal_line` with `foldAngle` folds the cloth along a line and keeps it folded. The mesh follows the line.
+Adding one clears the piece's drape, so add them before draping, or through `match_wrinkles` (which keeps the drape).
+
+- **Valley and mountain.** A valley fold turns the cloth towards the side the piece faces: the end of a sleeve turned
+  back out over the sleeve is a valley; a mountain tucks it inside. Check a new fold with a close-up from front and back.
+- **Turned-up cuff:** a line straight across the sleeve tube 6 cm from its end, `foldAngle` 176, valley, strength 85-88,
+  `thickness` 3.8 mm. Cut the sleeve to end mid-forearm (on Gus, 33 cm from the shoulder before the turn-up) and
+  lengthen it a little afterwards (`shrinkWarp` 1.1) so it bunches above the cuff.
+- **Collar:** `add_collar` (`heightCm` 8-10, `flarePercent` 30) with a roll line across it about 3.2-3.8 cm up,
+  `foldAngle` 172, valley: a stand and a fall.
+- **What does not work:** rings of fold lines round a tube to concertina a pushed-up sleeve (a ring fold would have to
+  shrink the tube's circumference; stretch-resistant cloth will not, and stays straight). A hem fold whose end meets
+  a stitched edge tears those stitches open; stop it short or leave it out.
+- `add_dart` and `add_pleats` take in shape; pleats stitched down carry a skirt without a waistband.
+
+## Pushed-up sleeves
+
+What worked: the turned-up cuff above, the sleeve cut to end where the concept's does, a little extra length for
+bunching, then the sleeve's rolls matched from the concept (`match_wrinkles` with `pieceIds` the sleeves) and creases
+set. What did not:
+- Shoving a wrist-length sleeve up with `pull_cloth`: it grabs patches, not a whole ring, so the cuff comes out
+  scalloped and spiky, and pinned rolls leave spikes. Let go, it slides back to the wrist.
+- A cuff tighter than the forearm so it grips: the tube cannot close.
+- Hand-sculpted rings (pulls outward round the sleeve): subtle at best, and pulls straddling the underarm seam tear it.
 
 ## Stiffness and shaping folds
 
 - Canvas, denim and workwear read stiff: `bend` 84-93 (stiffness rises tenfold every ~29 points), `thickness` about
   3.2 mm, `stretch` 95+. Below about 65 they fold like a knit.
-- Stiff cloth will not hold folds you push into it: it springs back towards flat. Shape it, then set creases.
-  `set_creases` makes the current drape the shape bending relaxes towards (80-85% strength), saved with the project.
-- The worn-canvas recipe:
-  1. Drape with a softer `bend` (about 60) and extra length, so folds form.
-  2. `pull_cloth` the knees down towards the shoes with `hold: true`, so the shins stack.
-  3. `set_creases` at 80-85%.
-  4. `pin_piece` with `pinned: false` to let go.
-  5. Raise `bend` to canvas and simulate briefly. The folds stay, big and crisp.
-- `pull_cloth` grabs a patch round a pattern point and moves it in steps while the garment simulates (`creasePercent`
-  sets creases at the end). It refuses a point that is not on the piece (on a back piece, negate x). Pushing cloth
-  towards something that stops it (a shoe, a cinched band) makes folds; pulling it away just moves the whole piece (a
-  trouser leg pulled up lifts off the shoe). Drag folds on a jacket front: pull the lower edge 3-4 cm down and in.
-- Creases belong to the mesh they were set on: changing a piece's outline or particle distance drops them. Set them
-  last.
-- For people shaping by hand in the app: the Pinch tool (G) drags cloth during a live simulation, its Grab slider
-  sets how much cloth it takes. In Pull mode (the default) letting go leaves the cloth simulating; Pull & Freeze
-  stops it where it was dropped and sets the pulled folds as creases, in the same undo step. Set Creases (K) does the same for the whole garment. The blocks are there too:
-  Garment ▸ Add Fitted … (with fit, length, sleeves, open front), Add Collar…, Add Hood…, and the Trim tool (J)
-  for pockets, flaps, patches, snaps, buttons, rivets and buckles dragged or clicked onto a piece in 2D.
+- Stiff cloth will not hold folds you push into it: shape it while soft, then `set_creases` (80-92%), then stiffen.
+  The worn-canvas recipe for trousers: drape at `bend` about 58 with extra length; lay in the concept's creases
+  (`match_wrinkles`, below) and simulate; `pull_cloth` with `hold` (knees down towards the shoes so the shins stack, a
+  break above the knee, diagonal pulls from the crotch, a push down just above the hem); `set_creases`; unpin; raise
+  `bend` to canvas and simulate briefly.
+- Set creases hold stretch: deep folds leave the critic reporting 17-25% stretch hotspots on the trousers. That is the
+  price of the folds; `ease_pattern` would clear the creases.
+- Creases belong to the mesh they were set on: changing a piece's outline or particle distance drops them.
 
-## Blocks
+## Pulling cloth
+
+- `pull_cloth` (default) grabs a patch round a pattern point and moves it straight to each step's target, a new short
+  simulation per step, without cloth-to-cloth contact: good for shaping one garment, but the grabbed cloth goes through
+  whatever is in its way.
+- `withGarments` (IDs, or `all` not frozen) simulates other garments with it, colliding (`selfCollision` on). Add
+  `looseCm` (10-15) so they move only near the pulled cloth and are held still elsewhere: a hood dragged down tugs a
+  jacket's neckline without pushing the whole jacket about. Without it the jacket is pushed around and opens seams.
+- `drag: true` takes hold with the solver's own hand (the app's Pinch tool) and leads it through `viaCm` waypoints in
+  one continuous simulation, at most 1.5 m/s, everything colliding on the way. The core of the grab follows the hand
+  exactly, through anything, so lead the hand round what should stay on the other side (up and back over a head, then
+  down behind it).
+- **Targets must be reachable.** Cloth sewn elsewhere limits where its other parts can go: a hood's face opening is
+  sewn at the front of the neck, so its crown cannot go 30 cm behind the neck without tearing it off the neckline.
+  Ask where that point is on a real garment (a dropped hood's crown lies on the upper back) and pull it there.
+- `hold: true` keeps the grabbed cloth pinned; `creasePercent` sets creases before letting go.
+
+## Hoods
+
+What makes a hood read as a hood rather than a draped cloth: its sides standing up round the neck, its edges coming
+down the front to the zip, its back seam running down the middle, some body, and a colour a shade apart from the
+jacket. What makes it read as the hoodie's rather than the jacket's: the hoodie's own fronts visible running up into it.
+
+- **Pushed down over a jacket (the build's recipe):** after the jacket and its trim, `add_collar` on the jacket (the
+  collar, frozen jacket); then, with the jacket and collar unfrozen, `add_collar` on the hoodie with `rollCm` 4.5,
+  `heightCm` 22, `frontPercent` 88 (a thick neck roll) and `add_hood` (`lengthCm` 28, `widthCm` 24, `easePercent` 28,
+  `frontPercent` 100, soft fleece) laid down the back; drape them, then freeze the jacket and settle them again.
+  Frozen while they drape, the jacket traps them under its neckline, where they are sewn.
+- Hoods are cut with a bowed back seam (as real hoods are), so they hold volume and cup a head.
+- **Worn up, then pulled down (layered, experimental):** `add_hood` with `up: true` places the panels round the head
+  from the measured head; a roomy hood slides off unless the top of its middle seam is held on the crown (`pull_cloth`
+  `hold`). Put it on with the hoodie, freeze it while the jacket goes on (the jacket closes over its base), then put
+  the hood on the jacket's layer and `drag` it by the crown up and back over the head to the upper back, with
+  `withGarments` the jacket and `looseCm` about 12, let go, settle, and move it to the outer layer. It gives natural
+  folds but varies from run to run, and a jacket collar between the two pushes the hood's base off the neckline; the
+  build keeps the laid-down recipe, and the layered version is the scratch alternative.
+
+## Wrinkles from the concept
+
+`match_wrinkles` reads the creases in a reference picture (dark valleys of the folds; `include: "both"` adds the lit
+ridges), follows them onto the outfit seen from the same view, and writes an overlay to check: the reference with the
+wrinkles found | the outfit with them laid on.
+
+- **Report first** (no `apply`): look at the overlay. Lines on structural edges (pocket outlines, a jacket's hem or
+  front edge, a belt, glasses) are not wrinkles. Narrow it with `bandPercent` (the heights of the figure to read:
+  `[55, 97]` for trousers, so a jacket hem or a holster over the hips is not taken for trouser creases), `garmentIds`
+  and `pieceIds` (sleeves, not fronts where pockets go: folds under a pocket stop it sitting).
+- **Apply while the cloth is soft**, simulate so it buckles along the new fold lines, then pull and `set_creases`. On
+  cloth whose creases are already set they barely show. Running it again replaces its earlier lines (named
+  `wrinkle N`). Gus: `foldWidthPercent` 0.6, `sensitivity` 0.7, `maxAngle` 50 trousers / 40 sleeves, strength 55.
+- **The feel report** (`feel`, on by default) reads the outfit's own render the same way and compares, per region,
+  how many creases, how much, and which way they run, with a hint ("far fewer creases than the reference: add folds
+  here"). Use it to decide where to pull and crease. The render is lit differently from the reference, and long
+  vertical lines in the render (gaps between legs, shadows) can count as creases: trust the balance and directions
+  more than the numbers, and look at the pictures.
+
+## Blocks and trim
 
 - `add_patch` on a draped host: `kind` pocket (top open), flap (top sewn), patch (all round); footprint in the host's
-  pattern centimetres. `easePercent` 4 lies nearly flat, 12-15 puffs, 30 makes a bellows or a bunched bag.
-- `acrossEdge` centres it on a seam, half on each piece: cargo pockets on an outseam. Distances are along the edge
-  from its start; a mirrored piece's edge runs the other way.
-- `stitchEdges` sews chosen edges only: one edge for a collar leaf, a zip facing, a hanging holster plate.
-- Give each layer of trim its own `level`, one above what it lies on. On stiff canvas the host's folds poke through
-  level-1 trim, so put chest pockets at 2 and flaps or a name patch over them at 3.
-- Hoods: `add_collar` with `rollCm` (about 4.5, `bend` 88, 4 mm fleece) for a hood pushed down into a roll round the
-  neck; `add_hood` for the hood itself lying down the back (soft, `bend` about 46).
-- `add_hardware` for snaps, buttons, pens, tool handles and wrenches: pinned, so a simulation does not move it by
-  itself, but it is attached to the piece it is put on (`attachedTo` in the project) and carried along rigidly when
-  that piece is simulated. Put it on the piece it sits on (a snap on a flap goes on the flap). Pinned hard parts
-  without a host are attached to the cloth under them (within 3 cm) when a simulation starts.
-- In the app, simulating or pinching a garment also simulates everything surface-stitched onto it (pockets, flaps,
-  collars, recursively); `simulate` over MCP still moves only the garments it is given.
+  pattern centimetres. `easePercent` 4 lies nearly flat, 12-15 puffs, 30 makes a bellows. `acrossEdge` centres it on
+  a seam; `stitchEdges` sews chosen edges only.
+- Give each layer of trim its own `level`: chest pockets at 2, flaps or a name patch over them at 3. Drape trim on its
+  frozen host.
+- **Trim goes on after anything that moves its host.** Pockets sewn on before the jacket was pulled about were left
+  sunk into it or 30-40 mm off.
+- Keep trim clear of seams and armholes: a chest flap 1 cm from the armhole seam would not lie flat. When a garment's
+  front edge moves (a wider front gap), placements measured from it move too.
+- `add_hardware` for snaps, buttons, pens, tool handles: pinned and attached to the piece it is put on, carried along
+  rigidly when that piece moves. Put it on the piece it sits on.
 - Set a garment's material before adding trim to it: patches take their host's fabric.
 
 ## Materials
 
-- `set_material` with `tileCm`: the real width one copy of the texture covers. The cloth then looks the same on every
-  garment. Leave `color` out with a texture (it tints).
-- `repeat: 0` fits one image to one piece: match the image's aspect to the piece (a 16 x 21 cm knee panel -> 640 x
-  840). `scripts/paint.py` paints such images per piece: weave, tone-on-tone topstitching, wear on the edges.
-- `*_normal.png`, `*_rough.png`, `*_metal.png` next to the texture are loaded automatically.
-- Wear comes from fine weave, stippled grit, gentle mottling (about ±15%) and darker edges. Keep noise above about 10
-  cycles per tile; lower reads as camouflage blotches. Check the palette's neutrals against the reference: a slight
-  red or blue cast in dark canvas reads as plum or purple.
+- `set_material` with `tileCm`: the real width one copy of the texture covers. Leave `color` out with a texture.
+- `repeat: 0` fits one image to one piece; `scripts/paint.py` paints such images per piece: weave, tone-on-tone
+  topstitching, wear on the edges.
+- Layers need value contrast to read apart: the hoodie's fleece a shade lighter than the jacket's canvas, the tee
+  darker. Check the palette's neutrals against the reference: a slight red or blue cast in dark canvas reads as
+  plum or purple.
 
 ## Verify
 
 1. After every simulate: `openSeams` empty, peak speed under 0.3, `penetratedVertices` 0.
-2. `render_preview` after every stage: `views: "front,quarter,back"` for the whole figure, then `focusPieceId` or
-   `focus` + `spanCm` with `yaw`/`pitch` for close looks at the neck, a pocket, a cuff. Piece edges are drawn darker,
-   so same-cloth patches and seams are visible. It needs no window and takes about a second.
-3. For lighting and shell thickness, the live window:
-   `Seamstress.exe <project> --gpu --view garmentclean --camera yaw,pitch,distance,tx,ty,tz --screenshot out.png --timeout 60`
-   (also `garmentfrontclean`, `garmentcloseupclean`, `garmentbackclean`, `pattern`, or no `--view` for the whole
-   window). It exits non-zero with a reason if it cannot capture; give the caller its own time limit as well, because
-   the process has once failed to exit after writing the picture. Or render the exported `.glb` in Blender with
-   `scripts/render.py`.
-4. Judge light direction on the cloth, never on the avatar's skin: an imported body's normals can face inwards and
-   shade mirror-wise.
-5. Look for: neck and shoulders closed, no inner layer showing through an outer one (dark flecks near hems and side
-   seams), hems in the intended order, trim lying flat, hardware seated rather than floating.
+2. Before showing anything, `critique_outfit`: fix every critical and major problem (each has a place, a `fix` and a
+   `look` camera), then call it again. For `layer_show_through` and `hem_order`, `tuck_layers` moves just the cloth
+   that shows back under, without simulating (check the layer order first: see Layering).
+3. `render_preview` after every stage: the whole figure, then close-ups with `focusPieceId` or `focus` + `spanCm`.
+   No window needed; about a second.
+4. With concept art, `compare_to_reference` (silhouette overlap, widths by height, colour per region, a side-by-side
+   picture) and `match_wrinkles` without `apply` (the wrinkle feel per region). Judge from the pictures; the numbers
+   say where to look. A pose or accessories that differ from the concept (a tool belt left out) lower the scores
+   without the clothing being worse.
+5. For lighting and shell thickness, the live window:
+   `Seamstress.exe <project> --gpu --view garmentclean --camera yaw,pitch,distance,tx,ty,tz --screenshot out.png --timeout 60`,
+   or render the exported `.glb` in Blender with `scripts/render.py`. Judge light on the cloth, never on the avatar's
+   skin (an imported body's normals can face inwards).

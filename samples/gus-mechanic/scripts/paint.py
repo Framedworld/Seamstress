@@ -65,7 +65,7 @@ WEAVES = {
     "navy": ((29, 27, 30), "twill", 0.17, 1.2),
     "charcoal": ((28, 28, 32), "twill", 0.17, 1.2),
     "knee": ((25, 24, 26), "twill", 0.19, 1.4),
-    "fleece": ((35, 31, 31), "fleece", 0.0, 1.5),
+    "fleece": ((44, 42, 43), "fleece", 0.0, 1.5),     # charcoal a shade lighter than the jacket, as in the concept
     "jersey": ((24, 21, 21), "fleece", 0.0, 0.7),
     "patch": ((118, 118, 116), "twill", 0.12, 0.6),
     "webbing": ((38, 34, 29), "twill", 0.28, 1.8),

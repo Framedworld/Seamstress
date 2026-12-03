@@ -12,6 +12,7 @@ public sealed partial class ClothSolver
 
     private readonly object _pinchGate = new();
     private Vector3? _pinchRequest;
+    private string? _pinchPieceId;
     private float _pinchRadius;
     private Vector3 _pinchTarget;
     private bool _pinchRelease;
@@ -32,11 +33,13 @@ public sealed partial class ClothSolver
     public bool IsPinching => _pinched.Length > 0 || _pinchRequest != null;
 
     /// <summary>Takes hold of the simulated cloth nearest to <paramref name="point"/>. Safe to call from any thread.</summary>
-    public void BeginPinch(Vector3 point, float radius = 0.05f)
+    /// <param name="pieceId">Take hold of this piece's cloth (nearest to the point), not whatever is nearest.</param>
+    public void BeginPinch(Vector3 point, float radius = 0.05f, string? pieceId = null)
     {
         lock (_pinchGate)
         {
             _pinchRequest = point;
+            _pinchPieceId = pieceId;
             _pinchRadius = Math.Clamp(radius, 0.01f, 0.5f);
             _pinchTarget = point;
             _pinchRelease = false;
@@ -64,6 +67,7 @@ public sealed partial class ClothSolver
     {
         Vector3? request;
         float radius;
+        string? onlyPiece;
         lock (_pinchGate)
         {
             if (_pinchRelease)
@@ -82,6 +86,7 @@ public sealed partial class ClothSolver
             }
             request = _pinchRequest;
             radius = _pinchRadius;
+            onlyPiece = _pinchPieceId;
             _pinchRequest = null;
         }
         if (request is not { } point)
@@ -93,7 +98,7 @@ public sealed partial class ClothSolver
         float best = PinchPickDistance * PinchPickDistance;
         for (int i = 0; i < x.Length; i++)
         {
-            if (_invMass[i] == 0)
+            if (_invMass[i] == 0 || (onlyPiece != null && Pieces[_pieceOf[i]].Piece.Id != onlyPiece))
                 continue;
             float d = Vector3.DistanceSquared(x[i], point);
             if (d < best)

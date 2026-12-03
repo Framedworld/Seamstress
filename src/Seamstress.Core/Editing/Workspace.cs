@@ -769,13 +769,14 @@ public sealed partial class Workspace
     /// <paramref name="behindNeck"/> it is sewn only round the back of the neck, so a jacket collar worn over it stays
     /// in view.
     /// </summary>
-    public Garment AddHood(string garmentId, Simulation.BodyMeasurements body, float lengthCm = 34, float widthCm = 25, bool behindNeck = false)
+    public Garment AddHood(string garmentId, Simulation.BodyMeasurements body, float lengthCm = 34, float widthCm = 25, bool behindNeck = false,
+        bool up = false)
     {
         Garment? made = null;
         History.Execute(Lang.T("Add hood"), doc =>
         {
             var host = doc.FindGarment(garmentId) ?? throw new ArgumentException(Lang.T("Choose a garment first."));
-            made = FittedGarments.Hood(doc, host, body, lengthCm, widthCm, 1.14f, behindNeck ? 0.3f : 1f);
+            made = FittedGarments.Hood(doc, host, body, lengthCm, widthCm, 1.14f, behindNeck ? 0.3f : 1f, up);
             doc.Garments.Add(made);
         });
         ActiveGarmentId = made!.Id;

@@ -624,8 +624,11 @@ public static class FittedGarments
     /// to the centre front, as on a hoodie worn on its own; about 0.3 keeps the hood behind the neck, for a hoodie
     /// under a jacket whose collar must stay in view.
     /// </param>
+    /// <summary>How far a hood's middle seam bows out at its middle, as a share of the hood's length.</summary>
+    private const float CentreBow = 0.13f;
+
     public static Garment Hood(Document doc, Garment host, BodyMeasurements m, float lengthCm = 36, float widthCm = 26, float ease = 1.12f,
-        float frontShare = 1f)
+        float frontShare = 1f, bool up = false)
     {
         frontShare = Math.Clamp(frontShare, 0.1f, 1f);
         var back = host.Pieces.FirstOrDefault(p => p.EdgeNamed("neck_l") >= 0 && p.EdgeNamed("neck_r") >= 0)
@@ -688,7 +691,9 @@ public static class FittedGarments
             float sx = -side;        // towards this side of the body in the back piece's pattern x
             var outline = new P[]
             {
-                new(0, 0, "centre"),                                                     // centre back of the neck, going down
+                // Centre back of the neck, going down; the middle seam bows out, as hoods are cut, so the two panels close
+                // into a dome that cups the back of the head (a straight seam meets in a flat fin and slides off).
+                new(0, 0, "centre", -sx * CentreBow * lengthCm, -lengthCm * 0.55f),
                 new(0, -lengthCm, "crown", sx * widthCm * 0.55f, -lengthCm - 3),
                 new(sx * widthCm, -lengthCm * 0.62f, "face"),
                 new(sx * (backLen + frontLen * 0.95f), -frontLen * 0.30f, "neck_f2"),
@@ -715,13 +720,22 @@ public static class FittedGarments
                 points = turned;
             }
             var piece = new PatternPiece { Name = doc.UniqueName(side > 0 ? "Hood L" : "Hood R"), Points = points, Physics = like.Clone(), MaterialId = back.MaterialId };
-            // Lay it on the upper back, hanging from the neckline.
             var neckBack = Mesher.ArrangedFrame(back, backRun[side > 0 ? 1 : 0]).Position;
             var (lo, hi) = Outline.Bounds(piece);
             var centre = (lo + hi) / 2;
-            piece.Placement.Rotation = new Vector3(8, 180, 0);
-            piece.Placement.Position = new Vector3(side * MathF.Abs(centre.X) * 0.01f, m.NeckHeightCm * 0.01f + centre.Y * 0.01f - 0.02f, neckBack.Z - 0.06f);
-            piece.Placement.Curvature = 30;
+            if (up && WornUp(m, piece, side, centre) is { } worn)
+            {
+                piece.Placement.Rotation = worn.Rotation;
+                piece.Placement.Position = worn.Position;
+                piece.Placement.Curvature = worn.Curvature;
+            }
+            else
+            {
+                // Lay it on the upper back, hanging from the neckline.
+                piece.Placement.Rotation = new Vector3(8, 180, 0);
+                piece.Placement.Position = new Vector3(side * MathF.Abs(centre.X) * 0.01f, m.NeckHeightCm * 0.01f + centre.Y * 0.01f - 0.02f, neckBack.Z - 0.06f);
+                piece.Placement.Curvature = 30;
+            }
             PatternLayout.Place(doc, g, piece);
             g.Pieces.Add(piece);
             made.Add(piece);
@@ -754,5 +768,28 @@ public static class FittedGarments
             Reversed = Twisted(made[0], made[0].EdgeNamed("centre"), made[1], made[1].EdgeNamed("centre")),
         });
         return g;
+    }
+
+    /// <summary>
+    /// Where a hood panel goes when the hood is worn up: standing beside its side of the head, its middle seam at the
+    /// back, its face edge at the front and its neckline at the neck, the two panels leaning in like a tent so the
+    /// halves of the seam start close together behind the head. Draped, the seam closes over the crown; a hood stays
+    /// up while the top of its middle seam is held on the crown (pull_cloth with hold), and falls back when let go, as
+    /// a roomy hood does. Null when the avatar's head was not measured.
+    /// </summary>
+    private static (Vector3 Position, Vector3 Rotation, float Curvature)? WornUp(BodyMeasurements m, PatternPiece piece, float side, Vector2 centre)
+    {
+        if (m.Head.Count < 3)
+            return null;
+        var widest = m.Head.MaxBy(h => h.WidthCm)!;
+        float halfWidth = widest.WidthCm * 0.005f, depth = widest.DepthCm * 0.01f;      // m
+        const float lean = 22f;                                   // degrees the panels lean in towards the back
+        // Turned so the pattern's x runs from the middle seam (back) to the face (front) and its -y up the head; the
+        // right panel is the left one's mirror image.
+        var rotation = new Vector3(180, side * (90 + lean), 0);
+        float neck = m.NeckHeightCm * 0.01f, midHeight = MathF.Abs(centre.Y) * 0.01f;
+        var head = widest.Centre;
+        var position = new Vector3(head.X + side * (halfWidth + 0.035f), neck + midHeight - 0.015f, head.Z - depth * 0.12f);
+        return (position, rotation, -40f);
     }
 }

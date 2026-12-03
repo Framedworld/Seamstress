@@ -66,9 +66,9 @@ step named `Agent: <tool>`.
 | Pieces | `add_piece`, `add_rectangle_piece`, `mirror_piece`, `cut_piece`, `inset_band`, `delete_piece`, `arrange_piece_3d`, `layout_pattern`, `import_mesh_as_pattern` |
 | Shaping inside a piece | `add_internal_line` (a line the mesh follows; with `foldAngle` a fold line: crease, cuff, lapel roll), `set_fold_line`, `delete_internal_line`, `add_dart` (`atCm`, `widthCm`, `lengthCm` or the point), `add_pleats` (knife pleats along an edge: `count`, `depthCm`, `fromCm`, `toCm`, `stitchDownCm`) |
 | Sewing | `sew_edges`, `sew_named`, `auto_sew`, `sew_surface_stitch`, `reverse_seam`, `delete_seam` |
-| Blocks | `add_patch` (patch, pocket, flap; on a piece or centred on a seam), `add_tube` (sleeve, cuff, leg), `add_collar` (stand, gathered cowl, or with `rollCm` a padded roll such as a pushed-down hood), `add_hood`, `add_hardware` (snap, button, rivet, bar, buckle, pen, handle, wrench, custom) |
+| Blocks | `add_patch` (patch, pocket, flap; on a piece or centred on a seam), `add_tube` (sleeve, cuff, leg), `add_collar` (stand, gathered cowl, or with `rollCm` a padded roll such as a pushed-down hood), `add_hood` (laid down the back, or with `up` worn on the head), `add_hardware` (snap, button, rivet, bar, buckle, pen, handle, wrench, custom) |
 | Fabric and look | `set_fabric`, `set_material`, `pin_piece`, `set_creases` |
-| Simulation | `simulate`, `set_quality` (draft or final), `pull_cloth`, `reset_drape`, `inspect_fit`, `fit_map` (stretch, pressure and distance to the body, with the worst places), `ease_pattern` (let the pattern out where it is stretched across, row by row; reports first, `apply` changes it), `locate_on_piece` |
+| Simulation | `simulate`, `set_quality` (draft or final), `pull_cloth` (with `withGarments`, other garments move with it and collide; with `drag`, led like the app's Pinch tool through `viaCm` waypoints), `match_wrinkles` (the wrinkles of a reference picture laid in as fold lines), `reset_drape`, `inspect_fit`, `fit_map` (stretch, pressure and distance to the body, with the worst places), `ease_pattern` (let the pattern out where it is stretched across, row by row; reports first, `apply` changes it), `locate_on_piece` |
 | Looking | `render_preview` (shaded and textured PNG from any angle, framed on the figure, a point or one piece; 2D pattern SVG) |
 | Checking | `critique_outfit` (ranked list of concrete problems, each with a place and a suggested fix), `compare_to_reference` (render with a reference picture's camera, side by side, with silhouette and colour scores), `tuck_layers` (put inner layers showing through, or hems over the layer worn over them, back under it without simulating) |
 
@@ -176,6 +176,39 @@ Before showing a result, check it yourself:
   so canvas keeps its folds the way worn canvas does. `pull_cloth` with `creasePercent` does both. Saved with the
   project; `set_creases` with `clear` forgets them. In the app: the Pinch tool (G) drags cloth during a live
   simulation, its Grab slider sets how much it takes hold of, and Set Creases (K) keeps the result.
+- **One garment should drag another.** `pull_cloth` normally simulates only the garment it grabs. With `withGarments`
+  (garment IDs, or `all` for everything not frozen) those garments simulate too and the cloths collide
+  (`selfCollision` defaults to on then), so pulling a hood down over a jacket drags the jacket's collar. Freeze what
+  should not move (the layers underneath) first.
+- **Pulling one garment over another.** `pull_cloth` moves the grabbed cloth straight to each step's target, through
+  whatever is in the way. With `drag: true` it is taken hold of by the solver's own hand instead (the app's Pinch tool)
+  and led through `viaCm` waypoints in one continuous simulation, at most 1.5 m/s, everything colliding on the way: a
+  hood pulled up and back over the head, then down behind it, comes down over the jacket rather than through it. The
+  core of the grab follows the hand exactly, so lead the hand round what should stay on the other side. Layers matter:
+  between garments on different layers the solver always puts the outer one outside; on the same layer each bit of
+  cloth stays on the side it is on (a dropped hood is both inside the jacket's neckline and outside its back). With
+  `withGarments` and `looseCm`, those garments move only within that many cm of the pulled one and are held still
+  elsewhere for the pull: the hood tugs the jacket's neckline without pushing the whole jacket about.
+- **Wrinkles like the reference's.** `match_wrinkles` finds the creases in a reference picture (the shadowed valleys of
+  the folds; `include: "both"` adds the lit ridges), follows them onto the outfit seen from the same angle and writes an
+  overlay to check (the reference with the wrinkles found | the outfit with them laid on). With `apply` each becomes a
+  fold line on its piece (named `wrinkle N`, replaced on a later run), keeping the drape. Apply them while the cloth is
+  still soft, simulate so it buckles along them, then `set_creases`: on cloth whose creases are already set they barely
+  show. `foldWidthPercent` sets the width of fold looked for (0.6 suits a full-length figure), `sensitivity` how many,
+  `garmentIds` and `pieceIds` where (leave out garments the reference shows differently: lines along a jacket's edge land
+  on what is under it when the jacket hangs more open), `bandPercent` which heights of the reference to read ([55, 97]
+  for trousers, so a jacket hem or a belt over the hips is not taken for trouser creases).
+- **How close is the feel?** `match_wrinkles` also renders the outfit as it is now from the same view, reads its
+  wrinkles the same way and reports `feel` per region (shoulders and chest, waist and hips, legs): for the reference
+  and for the outfit, how many creases, how much (`density`, comparable between the two) and which way they run
+  (`across`, `diagonal`, `down`), with a hint ("far fewer creases than the reference: add folds here; the reference's
+  run mostly across"). Use it without `apply` to decide where to pull, crease or lay in folds; the outfit's render is
+  lit differently from the reference, so trust the balance and the directions more than the exact numbers.
+- **A hood worn up.** `add_hood` with `up: true` places its two panels round the head, from the avatar's measured head
+  (`BodyMeasurements.Head`); simulated, the middle seam closes over the crown. A roomy hood does not stay up by itself:
+  hold the top of its middle seam on the crown with `pull_cloth` (`hold: true`) while it drapes or while the layers
+  over it go on, then let go and pull it down. The middle seam is cut with a bow, as hoods are, so it cups the head up
+  and keeps its volume down.
 - **A big outfit simulates slowly.** Two things make it cheaper, as in Marvelous Designer. `set_garment` with
   `deactivated: true` leaves a garment out of the simulation entirely: not simulated, not collided with, so other cloth
   passes through it (it stays visible, drawn faded; `frozen: true` instead holds it still but keeps it there to collide

@@ -36,7 +36,7 @@ public static class PreviewRenderer
 
     public static void Render(Document doc, Func<Garment, GarmentMesh> meshFor, Seamstress.Core.Simulation.TriMesh? body,
         string outputPath, int width, int height, IReadOnlyList<PreviewView> views, Vector3? focus, float? spanMetres,
-        bool showBody = true)
+        bool showBody = true, bool outlines = true)
     {
         var draws = new List<Draw>();
         var textures = new Dictionary<string, Texture?>();
@@ -205,7 +205,7 @@ public static class PreviewRenderer
 
                 // The cut edges of every piece are drawn a little darker, so seams, hems and sewn-on patches of the
                 // same cloth can be told apart, as their shadows would do in a full render.
-                if (d.Outline == null)
+                if (d.Outline == null || !outlines)
                     continue;
                 foreach (var chain in d.Outline)
                 {

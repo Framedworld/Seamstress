@@ -3,9 +3,18 @@
 Everything is made with the Seamstress MCP: the garments come from the fitted templates (cut to Gus's own
 measurements), details from the block tools. Gus stands in the concept's A-pose.
 
-  python build.py [stage ...]     stages: pants tee hoodie jacket trim hood accessories finish   (default: all)
+Layering: each layer is first assembled over the body (its seams close freely), then the layers under it are frozen
+and it settles again, so it lies on the real cloth under it (frozen garments are always collided with) instead of only
+on the body plus an offset. Freezing before assembly traps the flat pieces against the frozen cloth. A real tee and a
+real hoodie (both with sleeves) are worn under the jacket; the jacket's sleeves end mid-forearm in turned-up cuffs (fold
+lines); its collar is a stand-and-fall collar folded along its roll line, and the hoodie's hood lies over it. The
+concept's creases are read off the picture (match_wrinkles) and laid into the trousers and the jacket's sleeves while
+their cloth is still soft. The check stage runs the critic (critique_outfit), tucks inner layers back under where they
+show, and unfreezes everything.
 
-Each stage saves a project under .tools/gus-outfit/work3 and the next one opens it, so a stage can be re-run alone.
+  python build.py [stage ...]     stages: pants tee hoodie jacket trim hood accessories check paint finish   (default: all)
+
+Each stage saves a project under .tools/gus-outfit/work4 and the next one opens it, so a stage can be re-run alone.
 """
 import sys, json, math, pathlib, time
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -14,7 +23,7 @@ import paint
 
 OUT = ROOT / "samples/gus-mechanic"
 TEX = OUT / "textures"
-WORK = ROOT / ".tools/gus-outfit/work3"
+WORK = ROOT / ".tools/gus-outfit/work4"
 BODY = ROOT / "samples/gus_v2_poses/gus_15.obj"       # Gus in the concept's A-pose
 WORK.mkdir(parents=True, exist_ok=True)
 
@@ -63,6 +72,26 @@ def patch(m, name, host, **kw):
     return r
 
 
+def freeze(m, *keys, on=True):
+    """Freeze finished garments: they hold still and what drapes next collides with them."""
+    for k in keys:
+        if k in garments:              # (trim that is not made yet is skipped)
+            m.set_garment(garmentId=garments[k], frozen=on)
+
+
+def across(pts, y):
+    """The two ends of a line straight across a tube at height y (its seam edges run from the start to the end)."""
+    sb, sf = pts["start_back"], pts["seam_b"]
+    e, sa = pts["end"], pts["seam_a"]
+    t_b = (y - sf[1]) / (e[1] - sf[1])
+    t_a = (y - sb[1]) / (sa[1] - sb[1])
+    return [{"x": sb[0] + (sa[0] - sb[0]) * t_a, "y": y}, {"x": sf[0] + (e[0] - sf[0]) * t_b, "y": y}]
+
+
+def piece_points(m, piece_id):
+    return next(p for g in m.get_project_summary()["garments"] for p in g["pieces"] if p["id"] == piece_id)["points"]
+
+
 def poly(*pts):
     return [{"x": x, "y": y} for x, y in pts]
 
@@ -87,13 +116,14 @@ def stage_pants(m):
     print("  arms droop", tape["arms"][0]["droopDegrees"], "| crotch", tape["crotchHeightCm"], "| hips", tape["torso"][0]["circumferenceCm"])
 
     # Fitted heavy workwear trousers: snug through seat/thighs (easePercent=1, NOT loose!), extraLengthCm=8 for broad shin stacks.
-    template(m, "Fitted Trousers", "pants", particleDistance=0.85, extraLengthCm=8, easePercent=1,
+    template(m, "Fitted Trousers", "pants", particleDistance=0.85, extraLengthCm=8, easePercent=4,
              outseamBackCm=6)          # side seam on the side of the leg, so the cargo pockets and holster sit there
     # Soft pre-drape (bend=58, modest shrinkWarp=1.05 so crotch stays high & fitted, not drop-crotch!)
     for n in ("Front L", "Front R", "Back L", "Back R"):
         m.set_fabric(pieceId=ids[n], shrinkWarp=1.05, bend=58, stretch=97, shear=86, thickness=3.4, density=580, friction=96)
     m.set_material(garmentId=garments["pants"], name="Charcoal canvas", texture=tex("canvas_charcoal"), tileCm=24, roughness=0.9)
     sim(m, "pants", 160)
+    match_wrinkles(m, "pants", 50, [55, 97])
     shape_pants(m)
 
     # Named points are where each edge starts on the left piece; the right piece is its mirror image (x negated).
@@ -103,7 +133,7 @@ def stage_pants(m):
     out_at = lambda y: knee_out[0] + (hip[0] - knee_out[0]) * (y - knee_out[1]) / (hip[1] - knee_out[1])   # outseam x at height y
     for s, sx, front in (("l", 1, "Front L"), ("r", -1, "Front R")):
         # double-front knee panel: crisp heavy-canvas reinforcement over the kneecap/upper shin
-        patch(m, f"knee_{s}", front, kind="patch", x=sx * knee_x - 8, y=knee_out[1] - 13, widthCm=16, heightCm=21, easePercent=2, bend=84)
+        patch(m, f"knee_{s}", front, kind="patch", x=sx * knee_x - 8, y=knee_out[1] - 13, widthCm=16, heightCm=21, easePercent=6, bend=84)
         # 3D bellows cargo pocket on the outer mid-thigh (easePercent=9 -> clean stable 3D box with selfCollision=True!)
         y0 = knee_out[1] + 6.5
         w, h = 16.5, 20.0
@@ -114,8 +144,30 @@ def stage_pants(m):
         patch(m, f"cargo_flap_{s}", front, kind="patch", level=2, x=x - 0.8, y=y0 + h - 5.5, widthCm=w + 1.6, heightCm=7.2, easePercent=6, bend=94)
     garments["pants trim"] = garments[next(k for k in garments if k.endswith("trim"))]
     garments["pants flaps"] = garments[next(k for k in garments if k.endswith("trim 2"))]
-    sim(m, "pants trim", 90, self_collision=True)      # against the trousers under it, not just the body: folds poke through otherwise
-    sim(m, "pants flaps", 80, self_collision=True)
+    freeze(m, "pants")                                 # the pockets lie on the trousers' own folds, not through them
+    sim(m, "pants trim", 150)
+    sim(m, "pants flaps", 100)
+
+
+PANTS_FOLDS = 1.5   # how hard the trouser folds are pushed in (the concept's are deep, worn-in canvas folds)
+
+
+def amp(v):
+    return [c * PANTS_FOLDS for c in v]
+
+
+CONCEPT = ROOT / ".dream-loop/concept.png"
+
+
+def match_wrinkles(m, key, max_angle, band, pieces=None):
+    """The concept's creases laid into a garment as fold lines while its cloth is still soft, then simulated so it
+    buckles along them; the creases set afterwards keep them. Only the band of the concept where that garment shows
+    (as a share of the figure's height) is read: over the hips the concept shows a jacket hem, a holster and a rag."""
+    kw = {"pieceIds": ",".join(ids[p] for p in pieces)} if pieces else {}
+    r = m.call("match_wrinkles", referencePath=str(CONCEPT), garmentIds=garments[key], foldWidthPercent=0.6, sensitivity=0.7,
+               maxAngle=max_angle, strengthPercent=55, bandPercent=band, apply=True, outputPath=str(WORK / f"wrinkles-{key}.png"), **kw)
+    print(f"  wrinkles from the concept on the {key}: {r['applied']} of {r['wrinklesFound']} found")
+    sim(m, key, 120)
 
 
 def shape_pants(m):
@@ -123,7 +175,7 @@ def shape_pants(m):
     1) Radiating diagonal crotch/upper-thigh whiskers
     2) Crisp knee break right above the knee panel
     3) Broad alternating 3-tier S-fold stacks climbing up the lower shin (not a crumpled ankle ring)
-    Locked with set_creases(88%), unpinned, then stiffened to 14 oz canvas (bend=90)."""
+    Locked with set_creases(92%), unpinned, then stiffened to 14 oz canvas (bend=90)."""
     p = points["Front L"]
     knee_x = (p["in_lo"][0] + p["out_hi"][0]) / 2
     knee_in_x = p["in_lo"][0]
@@ -131,16 +183,20 @@ def shape_pants(m):
     crotch_y = p["crotch"][1]
     for sx, front, back in ((1, "Front L", "Back L"), (-1, "Front R", "Back R")):
         # 1. Broad lower-shin alternating S-stacks pushed toward the boot tops
-        m.pull_cloth(pieceId=ids[front], x=sx * (knee_x + 1.5), y=knee_y - 14, radiusCm=11, offsetCm=[sx * 1.6, -7.8, 2.6], steps=6, framesPerStep=12, settleFrames=0, hold=True)
-        m.pull_cloth(pieceId=ids[front], x=sx * (knee_x - 1.5), y=knee_y - 25, radiusCm=9,  offsetCm=[-sx * 1.5, -5.5, 2.6], steps=5, framesPerStep=12, settleFrames=0, hold=True)
+        m.pull_cloth(pieceId=ids[front], x=sx * (knee_x + 1.5), y=knee_y - 14, radiusCm=11, offsetCm=amp([sx * 1.6, -7.8, 2.6]), steps=6, framesPerStep=12, settleFrames=0, hold=True)
+        m.pull_cloth(pieceId=ids[front], x=sx * (knee_x - 1.5), y=knee_y - 25, radiusCm=9,  offsetCm=amp([-sx * 1.5, -5.5, 2.6]), steps=5, framesPerStep=12, settleFrames=0, hold=True)
         # 2. Strong heavy-canvas break right across/above the knee
-        m.pull_cloth(pieceId=ids[front], x=sx * knee_x, y=knee_y + 3, radiusCm=10, offsetCm=[sx * 1.8, -6.0, 2.0], steps=5, framesPerStep=12, settleFrames=0, hold=True)
+        m.pull_cloth(pieceId=ids[front], x=sx * knee_x, y=knee_y + 3, radiusCm=10, offsetCm=amp([sx * 1.8, -6.0, 2.0]), steps=5, framesPerStep=12, settleFrames=0, hold=True)
         # 3. Diagonal radiating crotch/upper-thigh tension whiskers (inner thigh gently up/in, outer thigh slightly down)
-        m.pull_cloth(pieceId=ids[front], x=sx * (knee_in_x + 4.5), y=crotch_y - 6, radiusCm=8, offsetCm=[-sx * 2.2, 2.8, 1.0], steps=4, framesPerStep=10, settleFrames=0, hold=True)
+        m.pull_cloth(pieceId=ids[front], x=sx * (knee_in_x + 4.5), y=crotch_y - 6, radiusCm=8, offsetCm=amp([-sx * 2.2, 2.8, 1.0]), steps=4, framesPerStep=10, settleFrames=0, hold=True)
         # 4. Back knee/calf counter-stack (back pieces run the other way: pattern x = -body x)
-        m.pull_cloth(pieceId=ids[back], x=-sx * knee_x, y=knee_y - 6,  radiusCm=10, offsetCm=[0, -6.0, -1.8], steps=6, framesPerStep=12, settleFrames=0, hold=True)
-        m.pull_cloth(pieceId=ids[back], x=-sx * knee_x, y=knee_y - 20, radiusCm=9,  offsetCm=[0, -4.5, -1.5], steps=5, framesPerStep=12, settleFrames=0, hold=True)
-    r = m.set_creases(garmentId=garments["pants"], strengthPercent=88)
+        m.pull_cloth(pieceId=ids[back], x=-sx * knee_x, y=knee_y - 6,  radiusCm=10, offsetCm=amp([0, -6.0, -1.8]), steps=6, framesPerStep=12, settleFrames=0, hold=True)
+        m.pull_cloth(pieceId=ids[back], x=-sx * knee_x, y=knee_y - 20, radiusCm=9,  offsetCm=amp([0, -4.5, -1.5]), steps=5, framesPerStep=12, settleFrames=0, hold=True)
+        # 5. The stack on the boot: the cloth just above the hem pushed down onto it, front and back
+        hem_y = p["hem"][1]
+        m.pull_cloth(pieceId=ids[front], x=sx * knee_x, y=hem_y + 7, radiusCm=9, offsetCm=amp([0, -4.0, 1.8]), steps=5, framesPerStep=12, settleFrames=0, hold=True)
+        m.pull_cloth(pieceId=ids[back], x=-sx * knee_x, y=hem_y + 7, radiusCm=9, offsetCm=amp([0, -4.0, -1.5]), steps=5, framesPerStep=12, settleFrames=0, hold=True)
+    r = m.set_creases(garmentId=garments["pants"], strengthPercent=92)
     print(f"  creases set in {r['creasedPieces']} pieces")
     for n in ("Front L", "Front R", "Back L", "Back R"):
         m.pin_piece(pieceId=ids[n], pinned=False)
@@ -149,13 +205,15 @@ def shape_pants(m):
 
 
 def stage_tee(m):
-    template(m, "Fitted Tee", "tee", sleeves="none")
+    template(m, "Fitted Tee", "tee", sleeves="short")
     m.set_material(garmentId=garments["tee"], name="Black jersey", texture=tex("jersey_black"), tileCm=16, roughness=0.93)
     sim(m, "tee", 130)
+    freeze(m, "pants", "pants trim", "pants flaps")
+    sim(m, "tee", 60)
 
 
 def stage_hoodie(m):
-    r = template(m, "Fitted Hoodie", "hoodie", sleeves="none", hood=False, openFront=True, frontGapCm=8, easePercent=-4, extraLengthCm=-4)
+    r = template(m, "Fitted Hoodie", "hoodie", sleeves="short", hood=False, openFront=True, frontGapCm=HOODIE_GAP_CM, easePercent=-4, extraLengthCm=-4)
     m.set_fabric(garmentId=r["garmentId"], bend=62)          # close and smooth: nothing to fold up under the jacket
     g = r["garments"][0]
     front_l = next(p["name"] for p in g["pieces"] if p["name"].startswith("Front L"))
@@ -163,16 +221,26 @@ def stage_hoodie(m):
     ids["hoodie_fl"], ids["hoodie_fr"] = ids[front_l], ids[front_r]
     points["hoodie_fl"], points["hoodie_fr"] = points[front_l], points[front_r]
     p = points["hoodie_fl"]
-    tmp = stay(m, "hoodie", "hoodie_fl", "hoodie_fr", 8, p["hem"][1], p["cf"][1], 30)
+    tmp = stay(m, "hoodie", "hoodie_fl", "hoodie_fr", HOODIE_GAP_CM, p["hem"][1], p["cf"][1], 30)
     m.set_material(garmentId=garments["hoodie"], name="Hoodie fleece", texture=tex("fleece_charcoal"), tileCm=20, roughness=0.96)
     m.set_material(pieceId=ids["hoodie_fl"], name="Hoodie front L", texture=tex("hoodie_front"), repeat=0, roughness=0.95)
     m.set_material(pieceId=ids["hoodie_fr"], name="Hoodie front R", texture=tex("hoodie_front_mirror"), repeat=0, roughness=0.95)
     sim(m, "hoodie", 140)
+    freeze(m, "tee")
+    sim(m, "hoodie", 70)
     m.delete_piece(pieceId=tmp)
 
 
+HOODIE_GAP_CM = 8
+JACKET_GAP_CM = 12
+POCKET_IN = 4.5     # chest pockets start this far in from the jacket's front edge
+SLEEVE_CM = 33   # shoulder to the turned-up cuff's fold, before the cuff turns up
+CUFF_CM = 6
+
+
 def stage_jacket(m):
-    r = template(m, "Fitted Jacket", "jacket", sleeves="none", openFront=True, frontGapCm=12, particleDistance=0.85, extraLengthCm=5.5)
+    freeze(m, "tee", on=False)   # assembled freely over everything under it, then settled on the frozen layers
+    r = template(m, "Fitted Jacket", "jacket", sleeves="none", openFront=True, frontGapCm=JACKET_GAP_CM, particleDistance=0.85, extraLengthCm=5.5)
     g = r["garments"][0]
     names = {key: next(p["name"] for p in g["pieces"] if p["name"].startswith(prefix)) for key, prefix in
              (("jb", "Back"), ("jf_l", "Front L"), ("jf_r", "Front R"), ("jhem_b", "Back hem"), ("jhem_l", "Front hem L"), ("jhem_r", "Front hem R"))}
@@ -183,37 +251,37 @@ def stage_jacket(m):
     for key in ("jb", "jf_l", "jf_r"):
         m.set_fabric(pieceId=ids[key], bend=68, stretch=97, shear=88, thickness=3.4, density=560, shrinkWarp=1.03)
     for key in ("jhem_b", "jhem_l", "jhem_r"):
-        m.set_fabric(pieceId=ids[key], bend=95, shrinkWeft=0.92, friction=92, thickness=3.6)   # stiff cinched band sitting at the beltline
+        m.set_fabric(pieceId=ids[key], bend=95, shrinkWeft=0.97, friction=92, thickness=3.6)   # stiff band at the beltline, lightly drawn in over the layers
     p = points["jf_l"]
-    tmp = stay(m, "jacket", "jf_l", "jf_r", 12, p["hem"][1], p["cf"][1], 33)
+    tmp = stay(m, "jacket", "jf_l", "jf_r", JACKET_GAP_CM, p["hem"][1], p["cf"][1], 33)
     m.set_material(garmentId=garments["jacket"], name="Navy canvas", texture=tex("canvas_navy"), tileCm=24, roughness=0.88)
     m.set_garment(garmentId=garments["jacket"], bodyOffsetMm=g["bodyOffsetMm"] + 2.5)     # clear of the hoodie's folds at the armholes
     sim(m, "jacket", 140)
 
-    # Sleeves: 46cm circumference clears 34.2cm arm + 11.3cm layer room (open=0!), then cuff grips snugly at shrinkWeft=0.91!
+    # Sleeves pushed up as in the concept: each ends mid-forearm in a deep turned-up cuff (a fold line 6 cm from its end;
+    # a valley fold turns the end out over the sleeve). Cut a little long in the warp, so the sleeve bunches above the
+    # cuff into a few broad rolls. (Shoving a wrist-length sleeve up by hand left a scalloped, spiky cuff: the pull grabs
+    # patches, not a whole ring; and fold-line rings cannot concertina a tube, which would have to shrink round.)
+    arms = {a_["side"]: a_ for a_ in json.loads((WORK / "tape.json").read_text())["arms"]}
     for s in "lr":
-        limb = "left_arm" if s == "l" else "right_arm"
-        r = m.add_tube(name=f"sl_{s}", limb=limb, endCircCm=46, lengthCm=22, capCm=3,
+        arm = arms["left" if s == "l" else "right"]
+        r = m.add_tube(name=f"sl_{s}", limb=f"{arm['side']}_arm", endCircCm=44, lengthCm=SLEEVE_CM, capCm=3,
                        sewStartTo=[{"pieceId": ids[f"jf_{s}"], "edge": "arm"}, {"pieceId": ids["jb"], "edge": f"arm_{s}"}])
-        ids[f"sl_{s}"] = r["pieceId"]
-        m.set_fabric(pieceId=ids[f"sl_{s}"], shrinkWarp=0.92, bend=74, stretch=97, thickness=3.4)
-        r = m.add_tube(name=f"cuff_{s}", limb=limb, offsetCm=18.5, startCircCm=46, endCircCm=46, lengthCm=7.5,
-                       sewStartTo=[{"pieceId": ids[f"sl_{s}"], "edge": "end"}])
         if r.get("fitWarning"):
             print("  !", r["fitWarning"])
-        ids[f"cuff_{s}"] = r["pieceId"]
-        m.set_fabric(pieceId=ids[f"cuff_{s}"], bend=97, stretch=96, friction=99, shrinkWeft=0.91, thickness=4.0)
+        ids[f"sl_{s}"] = r["pieceId"]
+        pts = {q["edge"]: (q["x"], q["y"]) for q in piece_points(m, r["pieceId"]) if q.get("edge")}
+        points[f"sl_{s}"] = pts
+        m.add_internal_line(pieceId=ids[f"sl_{s}"], points=across(pts, pts["end"][1] - CUFF_CM), foldAngle=176, valley=True,
+                            strengthPercent=88, name="cuff turn-up")
+        m.set_fabric(pieceId=ids[f"sl_{s}"], bend=80, stretch=97, shear=86, thickness=3.8, friction=96)
     sim(m, "jacket", 150)
-
-    # Pin cuffs, expand sleeve length for broad stiff rolls, AND shape both sleeves + torso fronts with pull_cloth + set_creases!
+    freeze(m, "tee", "hoodie")   # sleeves sewn on: now let the jacket settle on the hoodie rather than through it (the raised hood,
+    # held, is left out of its way: frozen, it kept the jacket's shoulder seams from closing)
     for s in "lr":
-        m.pin_piece(pieceId=ids[f"cuff_{s}"])
-        m.set_fabric(pieceId=ids[f"sl_{s}"], shrinkWarp=1.15, shrinkWeft=1.04, bend=84, stretch=98, shear=86, thickness=3.6)
-    sim(m, "jacket", 130)
-
-    # Shape big stiff diagonal rolls into both sleeves by pushing mid-sleeve cloth down toward the pinned cuff
-    for s, sx in (("l", 1), ("r", -1)):
-        m.pull_cloth(pieceId=ids[f"sl_{s}"], x=23, y=12, radiusCm=10, offsetCm=[sx * 2.0, -3.5, 1.2], steps=5, framesPerStep=12, settleFrames=0, hold=True)
+        m.set_fabric(pieceId=ids[f"sl_{s}"], shrinkWarp=1.1, shrinkWeft=1.02, bend=85, stretch=98, shear=86, thickness=3.8)
+    sim(m, "jacket", 200)
+    match_wrinkles(m, "jacket", 40, [14, 52], pieces=("sl_l", "sl_r"))   # the sleeves: on the fronts they fight the pockets
 
     # Gentle broad diagonal tension pull on jacket fronts (clean sweeping heavy-canvas creases, ZERO rolled lip over waistband!)
     p = points["jf_l"]
@@ -225,24 +293,25 @@ def stage_jacket(m):
 
     r_cr = m.set_creases(garmentId=garments["jacket"], strengthPercent=88)
     print(f"  jacket creases set in {r_cr['creasedPieces']} pieces")
-    for k in ("jb", "jf_l", "jf_r", "sl_l", "sl_r", "cuff_l", "cuff_r"):
+    for k in ("jb", "jf_l", "jf_r", "sl_l", "sl_r"):
         m.pin_piece(pieceId=ids[k], pinned=False)
     for key in ("jb", "jf_l", "jf_r"):
         m.set_fabric(pieceId=ids[key], bend=89, stretch=98, shear=90, thickness=3.4, density=560)
     for s in "lr":
-        m.set_fabric(pieceId=ids[f"sl_{s}"], bend=93, stretch=98, shear=90, thickness=3.6)
+        m.set_fabric(pieceId=ids[f"sl_{s}"], bend=93, stretch=98, shear=90, thickness=3.8)
     sim(m, "jacket", 60)
     m.delete_piece(pieceId=tmp)
 
 
 def stage_trim(m):
+    freeze(m, "jacket")
     p = points["jf_l"]          # the right front is the mirror image of the left
     cf, hem_y, under_y = abs(p["hem"][0]), p["hem"][1], p["arm"][1]
     neck, cf_top = p["neck"], p["cf"]
     for s, sx in (("l", 1), ("r", -1)):
         host = f"jf_{s}"
         top = under_y + 9.5
-        px = cf + 4.5
+        px = cf + POCKET_IN
         x = px if s == "l" else -(px + 13.0)
         patch(m, f"chest_pocket_{s}", host, kind="patch", level=2, x=x, y=top - 14.5, widthCm=12.8, heightCm=14.5, easePercent=4, bend=92)
         # diagonal welt of the hand pocket
@@ -250,77 +319,96 @@ def stage_trim(m):
         if s == "r":
             w = [(-x_, y_) for x_, y_ in reversed(w)]
         patch(m, f"welt_{s}", host, kind="patch", points=poly(*w), easePercent=0, bend=92)
-        # Crisp wide chore-jacket spread collar leaf (broad flat workwear lapel, NOT a pointy hanging triangle!)
-        mid = (0.5 * abs(neck[0]) + 0.5 * cf, 0.5 * neck[1] + 0.5 * cf_top[1])
-        leaf = [
-            (abs(neck[0]) + 0.4, neck[1] - 0.6),
-            (mid[0] + 0.4, mid[1] - 0.4),
-            (cf + 0.5, cf_top[1] - 0.2),
-            (cf + 4.8, cf_top[1] - 4.4),
-            (abs(neck[0]) + 6.4, neck[1] - 5.0),
-        ]
-        if s == "l":
-            patch(m, f"collar_{s}", host, points=poly(*leaf), level=2, easePercent=0, bend=94)
-        else:
-            mirrored = [(-leaf[0][0], leaf[0][1])] + [(-x_, y_) for x_, y_ in reversed(leaf[1:])]
-            patch(m, f"collar_{s}", host, points=poly(*mirrored), level=2, easePercent=0, bend=94)
     p = points["jf_l"]
     cf, under_y = abs(p["hem"][0]), p["arm"][1]
     top = under_y + 9.5
     # turned against the slope of the chest so it reads level from the front
     c, sn = math.cos(math.radians(11)), math.sin(math.radians(11))
-    mx, my = cf + 11.5, top + 5.75
+    mx, my = cf + POCKET_IN + 7.0, top + 5.75
     corners = [(mx + dx * c - dy * sn, my + dx * sn + dy * c) for dx, dy in ((-4.5, -1.75), (4.5, -1.75), (4.5, 1.75), (-4.5, 1.75))]
     # Welts lie on the jacket (level 1); pockets, collar points and the name patch one layer out (level 2), clear of
     # the jacket's own folds, which would otherwise poke through them; the flap over its pocket (level 3).
     garments["jacket trim"] = garments[next(k for k in garments if "Jacket" in k and k.endswith("trim"))]
     garments["jacket pockets"] = garments[next(k for k in garments if "Jacket" in k and k.endswith("trim 2"))]
     sim(m, "jacket trim", 60)
-    sim(m, "jacket pockets", 80)
+    sim(m, "jacket pockets", 150)
     patch(m, "name_patch", "jf_l", points=poly(*corners), level=3, easePercent=0, bend=96)
-    patch(m, "chest_flap_r", "jf_r", kind="patch", level=3, x=-(cf + 5.0 + 13.0 + 0.6), y=top - 5.0, widthCm=14.2, heightCm=5.6, easePercent=2, bend=94)
+    patch(m, "chest_flap_r", "jf_r", kind="patch", level=3, x=-(cf + POCKET_IN + 0.5 + 13.0 + 0.6), y=top - 5.0, widthCm=14.2, heightCm=5.6, easePercent=2, bend=94)
     garments["jacket flaps"] = garments[next(k for k in garments if "Jacket" in k and k.endswith("trim 3"))]
-    sim(m, "jacket flaps", 70)
+    sim(m, "jacket flaps", 160)
+
+    freeze(m, "jacket trim", "jacket pockets", "jacket flaps")
+
+
+JACKET_PARTS = ("jacket", "jacket trim", "jacket pockets", "jacket flaps")
 
 
 def stage_hood(m):
+    """The jacket's collar, then the hoodie's hood pushed down over it: a thick fleece neck roll standing round the
+    neck and the hood laid down the back, draped with the jacket out of their way (frozen, the jacket would trap them
+    under its neckline, where they are sewn), then settled again on the frozen jacket."""
+    freeze(m, *JACKET_PARTS)
+    # The jacket's stand-and-fall collar: a band round the neckline whose top folds down over the stand along the roll
+    # line. The hood goes over it.
+    r = m.add_collar(garmentId=garments["jacket"], heightCm=8, easePercent=0, frontPercent=78, flarePercent=30, simulate=False)
+    garments["collar"] = r["garmentId"]
+    ids["collar"] = r["pieces"][0]["pieceId"]
+    m.set_garment(garmentId=r["garmentId"], name="Jacket collar", bodyOffsetMm=21)   # clear of the jacket's own neckline and folds
+    cp = piece_points(m, ids["collar"])
+    top_y = max(q["y"] for q in cp)
+    w0 = max(abs(q["x"]) for q in cp if abs(q["y"]) < 1e-3)
+    w1 = max(abs(q["x"]) for q in cp if abs(q["y"] - top_y) < 1e-3)
+    roll_y = 3.2
+    half = w0 + (w1 - w0) * roll_y / top_y
+    m.add_internal_line(pieceId=ids["collar"], points=[{"x": -half, "y": roll_y}, {"x": half, "y": roll_y}],
+                        foldAngle=172, valley=True, strengthPercent=88, name="roll line")
+    m.set_fabric(pieceId=ids["collar"], bend=90, stretch=97, shear=90, thickness=3.4, density=560)
+    m.set_material(garmentId=garments["collar"], name="Navy canvas", texture=tex("canvas_navy"), tileCm=24, roughness=0.88)
+    sim(m, "collar", 160)
+
+    freeze(m, *JACKET_PARTS, "collar", on=False)
     fleece = dict(density=420, stretch=65, shear=50, damping=45, friction=80, thickness=3.2)
-    # The hood pushed down: a thick fleece roll lying round the neck, over the jacket collar, running into the fronts...
-    r = m.add_collar(garmentId=garments["hoodie"], heightCm=24, easePercent=14, frontPercent=75, flarePercent=0, rollCm=4.5, simulate=False)
+    # The hood pushed down, as a hood worn under a trucker jacket sits: it comes up out of the hoodie's neckline inside
+    # the jacket and flops over the jacket's collar, a thick fleece ring standing round the neck...
+    r = m.add_collar(garmentId=garments["hoodie"], heightCm=22, easePercent=16, frontPercent=88, flarePercent=0, rollCm=4.5, simulate=False)
     garments["cowl"] = r["garmentId"]
     ids["cowl"] = r["pieces"][0]["pieceId"]
     m.set_fabric(pieceId=ids["cowl"], bend=88, **{**fleece, "thickness": 4.0})
     m.set_material(garmentId=garments["cowl"], name="Hoodie fleece", texture=tex("fleece_charcoal"), tileCm=20, roughness=0.96)
-    sim(m, "cowl", 130)
-    # ...and the hood itself lying down the back.
-    r = m.add_hood(garmentId=garments["hoodie"], lengthCm=30, widthCm=24, easePercent=15, frontPercent=20, simulate=False)
+    sim(m, "cowl", 220)
+    # ...and the hood itself, sewn round the whole neckline so its edges come round to a V at the front, full enough to
+    # bunch up round the neck rather than lie flat down the back.
+    r = m.add_hood(garmentId=garments["hoodie"], lengthCm=28, widthCm=24, easePercent=28, frontPercent=100, simulate=False)
     garments["hood"] = r["garmentId"]
     for p in r["pieces"]:
         m.set_fabric(pieceId=p["pieceId"], bend=46, **fleece)
     m.set_material(garmentId=garments["hood"], name="Hoodie fleece", texture=tex("fleece_charcoal"), tileCm=20, roughness=0.96)
-    sim(m, "hood", 170)
+    sim(m, "hood", 260)
+    # Then the jacket is frozen and the hood settles again, so it comes to rest on it, not through it. (Frozen as well,
+    # the collar's doubled-over fold kept the hood jittering.)
+    freeze(m, *JACKET_PARTS)
+    sim(m, "cowl", 120)
+    sim(m, "hood", 220)
 
 
 def stage_accessories(m):
+    freeze(m, "tee", "hoodie", *JACKET_PARTS, on=False)   # only the trousers stay frozen: the loops and rag hang on them
     pl = points["Front L"]
     waist_y = pl["waist"][1]
     wx = pl["waist"][0]
     brass = dict(color="#7a5c2e", metallic=0.88, roughness=0.42)
     bronze = dict(color="#3a2e21", metallic=0.7, roughness=0.55)
 
-    # Webbing straps hanging from the waist: two at the right hip carry the holster, one at the left holds the rag.
+    # The shop rag tucked under a webbing strap at the left hip (no tool belt).
     web = dict(density=600, stretch=98, shear=92, bend=90, damping=40, friction=90, thickness=2.0)
-    straps = [("strap_rag", "Front L", wx - 16.5), ("strap_h1", "Front R", -(wx - 8.0)), ("strap_h2", "Front R", -(wx - 17.5))]
-    for name, host, xc in straps:
-        patch(m, name, host, kind="patch", level=5, x=xc - 1.6, y=waist_y - 14.0, widthCm=3.2, heightCm=13.6, easePercent=0, bend=92,
-              garmentName="Straps")
-        m.set_fabric(pieceId=ids[name], **web)
+    xc = wx - 16.5
+    patch(m, "strap_rag", "Front L", kind="patch", level=5, x=xc - 1.6, y=waist_y - 14.0, widthCm=3.2, heightCm=13.6, easePercent=0, bend=92,
+          garmentName="Straps")
+    m.set_fabric(pieceId=ids["strap_rag"], **web)
     garments["straps"] = garments["Straps"]
-
-    # The rag: a short, soft square bunched into a tuck under its strap.
     g = m.create_garment(name="Shop rag", particleDistance=0.8, layer=20, bodyOffsetMm=10.5, thicknessMm=1.6)
     garments["rag"] = g["garmentId"]
-    at = m.locate_on_piece(pieceId=ids["Front L"], xCm=wx - 16.5, yCm=waist_y - 14)["positionMetres"]
+    at = m.locate_on_piece(pieceId=ids["Front L"], xCm=xc, yCm=waist_y - 14)["positionMetres"]
     rag = [{"x": 0, "y": 0, "edge": "hem1"}, {"x": 11, "y": -3, "edge": "hem2"}, {"x": 21, "y": 1, "edge": "side_b"},
            {"x": 23, "y": 21, "edge": "tuck"}, {"x": 1, "y": 21, "edge": "side_f"}]
     r = m.add_piece(garmentId=g["garmentId"], name="rag", points=rag, curvature=40, pos3d=[at[0] + 0.03, at[1] - 0.03, at[2] + 0.03], rot3d=[0, 40, 0],
@@ -329,28 +417,12 @@ def stage_accessories(m):
     # 22 cm of hem gathered into 9 cm across the strap
     m.sew_surface_stitch(sourcePieceId=ids["rag"], sourceEdge="tuck", targetPieceId=ids["Front L"], x1=wx - 12.0, y1=waist_y - 8, x2=wx - 21.0, y2=waist_y - 8)
     m.set_material(garmentId=g["garmentId"], name="Shop rag", texture=tex("rag_red"), tileCm=14, roughness=0.94)
-    sim(m, "rag", 220)        # left short it is still swinging, and hangs flat
-
-    # Holster: a leather plate hung from the two right-hip straps, below the waist, with two deep pouches.
-    hide = dict(density=750, stretch=97, shear=92, bend=93, damping=45, friction=65, thickness=2.6)
-    x0, x1, top = -(wx - 5.5), -(wx - 20.5), waist_y - 12
-    plate = [(x0, top - 21), (x0 + 3, top - 24), (x1 - 3, top - 24), (x1, top - 21), (x1, top), (x0, top)]
-    patch(m, "holster_plate", "Front R", points=poly(*plate), stitchEdges=[4], easePercent=0, level=4, garmentName="Holster")
-    m.set_fabric(pieceId=ids["holster_plate"], **hide)
-    m.set_material(pieceId=ids["holster_plate"], name="Holster leather", texture=tex("leather_brown"), tileCm=18, roughness=0.62)
-    garments["holster"] = garments["Holster"]
-    sim(m, "holster", 100)
-    for name, x, y, h in (("pouch_a", x0 + 0.6, top - 21.0, 14.0), ("pouch_b", x0 + 7.6, top - 21.4, 13.5)):
-        patch(m, name, "holster_plate", kind="pocket", x=x, y=y, widthCm=6.4, heightCm=h, easePercent=48, level=2, garmentName="Holster pouches")
-        m.set_fabric(pieceId=ids[name], **hide)
-    garments["pouches"] = garments["Holster pouches"]
-    sim(m, "pouches", 150)
+    sim(m, "rag", 320)
     sim(m, "straps", 60)
+    m.add_hardware(hostPieceId=ids["strap_rag"], x=1.6, y=3.5, shape="buckle", widthCm=3.8, heightCm=2.6, name="buckle_strap_rag",
+                   garmentName="Hardware", thicknessMm=3, liftMm=5, **brass)
 
-    # Brass buckles on the straps, belt loops round the waistband, a button at the front.
-    for name, host, xc in straps:
-        m.add_hardware(hostPieceId=ids[host], x=xc, y=waist_y - 10.5, shape="buckle", widthCm=3.8, heightCm=2.6, name=f"buckle_{name}",
-                       garmentName="Tools", thicknessMm=3, liftMm=5, **brass)
+    # Belt loops round the waistband and a button at the front.
     for band in ("Waistband front L", "Waistband front R", "Waistband back L", "Waistband back R"):
         bp = points[band]                      # bottom and in start at the centre, out and top at the side (x signed as cut)
         for i, f in enumerate((0.42, 0.88) if "front" in band else (0.3, 0.75)):
@@ -360,34 +432,45 @@ def stage_accessories(m):
             patch(m, key, band, kind="patch", level=2, x=f * bp["out"][0] - 0.65, y=lo_y + 0.35, widthCm=1.3, heightCm=hi_y - lo_y - 0.7,
                   easePercent=0, bend=92, garmentName="Belt loops")
     garments["loops"] = garments["Belt loops"]
-    sim(m, "loops", 40)
+    sim(m, "loops", 90)
     bp = points["Waistband front L"]
     m.add_hardware(hostPieceId=ids["Waistband front L"], x=1.6, y=bp["out"][1] + 2.2, shape="button", widthCm=1.5, name="fly_button",
-                   garmentName="Tools", thicknessMm=3, liftMm=2, **bronze)
+                   garmentName="Hardware", thicknessMm=3, liftMm=2, **bronze)
 
-    steel = dict(color="#8e9399", metallic=0.82, roughness=0.3)
-    m.add_hardware(hostPieceId=ids["holster_plate"], x=x0 + 10.5, y=top - 17, shape="wrench", heightCm=20, widthCm=4.8, name="wrench",
-                   garmentName="Tools", thicknessMm=6, liftMm=18, spinDegrees=-6, **steel)
-    m.add_hardware(hostPieceId=ids["holster_plate"], x=x0 + 8.6, y=top - 15.5, shape="wrench", heightCm=17, widthCm=4.2, name="wrench_2",
-                   garmentName="Tools", thicknessMm=6, liftMm=12, spinDegrees=7, **steel)
-    for name, dx, dy, col, spin in (("driver_yellow", 2.6, -12.5, "#9a6a1a", 5), ("driver_red", 5.4, -13.5, "#7c2a24", -8)):
-        m.add_hardware(hostPieceId=ids["holster_plate"], x=x0 + dx, y=top + dy, shape="handle", widthCm=2.4, heightCm=9.5, name=name,
-                       garmentName="Tools", thicknessMm=4, liftMm=10, spinDegrees=spin, color=col, metallic=0.0, roughness=0.4)
+    # Pens in the left chest pocket, snaps down the front and on the flaps.
     p = points["jf_l"]
     cf, under_y = abs(p["hem"][0]), p["arm"][1]
     for i, (dx, col, metal) in enumerate(((8.0, "#a07c36", 0.9), (10.4, "#3a3a3d", 0.1), (12.6, "#a07c36", 0.9))):
-        m.add_hardware(hostPieceId=ids["jf_l"], x=cf + dx, y=under_y + 6.0, shape="pen", widthCm=0.75, heightCm=6.5, name=f"pen_{i+1}",
-                       garmentName="Tools", liftMm=7, color=col, metallic=metal, roughness=0.3)
+        m.add_hardware(hostPieceId=ids["jf_l"], x=cf + POCKET_IN - 4.5 + dx, y=under_y + 6.0, shape="pen", widthCm=0.75, heightCm=6.5, name=f"pen_{i+1}",
+                       garmentName="Pens", liftMm=7, color=col, metallic=metal, roughness=0.3)
     hem_y, cf_top = p["hem"][1], p["cf"][1]
     snaps = [("jf_r", -(cf + 2.6), hem_y + 4 + i * (cf_top - hem_y - 7) / 4) for i in range(5)]
     ko, hp = pl["out_hi"], pl["out_hip"]
     cy = ko[1] + 7.0
     cxm = ko[0] + (hp[0] - ko[0]) * (cy - ko[1]) / (hp[1] - ko[1]) - 0.5 - 17.0 / 2       # middle of the cargo flap, as in stage_pants
-    snaps += [("chest_flap_r", -(cf + 5.0 + 6.5), under_y + 7.8),
+    snaps += [("chest_flap_r", -(cf + POCKET_IN + 0.5 + 6.5), under_y + 7.8),
               ("cargo_flap_l", cxm, cy + 21.0 - 5.5 + 2.4), ("cargo_flap_r", -cxm, cy + 21.0 - 5.5 + 2.4),
               ("jhem_r", -(cf + 2.6), hem_y - 2.5)]
     for i, (host, x, y) in enumerate(snaps):
         m.add_hardware(hostPieceId=ids[host], x=x, y=y, shape="snap", widthCm=1.2, name=f"snap_{i+1}", thicknessMm=3, **bronze)
+
+
+def stage_check(m):
+    """The critic's list of problems; inner layers showing through are tucked back under; then everything is unfrozen."""
+    c = m.critique_outfit(maxProblems=40)
+    (WORK / "critique.json").write_text(json.dumps(c, indent=1))
+    print("  critique:", c["summary"])
+    for p in c["problems"][:14]:
+        print(f"    [{p['severity']}] {p['type']} {p.get('garment')} / {p.get('piece')}: {p['description'][:110]}")
+    if c["counts"].get("layer_show_through") or c["counts"].get("hem_order"):
+        t = m.tuck_layers()
+        print("  tuck_layers:", [(x["inner"], x["outer"], x["movedVertices"]) for x in t.get("tucked", [])])
+        c = m.critique_outfit(maxProblems=40, checkMotion=False)
+        (WORK / "critique-after-tuck.json").write_text(json.dumps(c, indent=1))
+        print("  after tucking:", c["summary"])
+    for g in m.get_project_summary()["garments"]:
+        if g.get("frozen"):
+            m.set_garment(garmentId=g["id"], frozen=False)
 
 
 def stage_paint(m):
@@ -422,19 +505,17 @@ def stage_paint(m):
         spec[n] = dict(weave="charcoal", dust=0.55, edge_dark=0.6, lift=0.18, stitch=(0.45, 0.9), edge_dust=0.5)
     for n in ("jb", "jf_l", "jf_r"):
         spec[n] = dict(weave="navy", dust=0.3, dust_bands=[(jhem + 9, 11, 0.55)], stitch=(0.55, 1.0))
-    for n in ("jhem_b", "jhem_l", "jhem_r", "cuff_l", "cuff_r"):
+    for n in ("jhem_b", "jhem_l", "jhem_r"):
         spec[n] = dict(weave="navy", dust=0.6, stitch=(0.45, 0.9), edge_dust=0.6)
     for n in ("sl_l", "sl_r"):
         spec[n] = dict(weave="navy", dust=0.45)
     for n in ("chest_pocket_l", "chest_pocket_r"):
         spec[n] = dict(weave="navy", dust=0.5, edge_dark=0.7, shade_top=0.45, lift=0.14, edge_dust=0.4)
-    for n in ("chest_flap_r", "pocket_band_l", "collar_l", "collar_r"):
+    for n in ("chest_flap_r", "collar"):
         spec[n] = dict(weave="navy", dust=0.45, edge_dark=0.65, lift=0.15, edge_dust=0.4)
     for n in ("welt_l", "welt_r"):
         spec[n] = dict(weave="navy", dust=0.3, edge_dark=0.6, stitch=(0.4,))
-    for n in ("holster_plate", "pouch_a", "pouch_b"):
-        spec[n] = dict(weave="leather", dust=0.6, wash=0.2, edge_dark=0.5, stitch=(0.45,), thread=(0.45, 0.38, 0.28))
-    for n in ("strap_rag", "strap_h1", "strap_h2"):
+    for n in ("strap_rag",):
         spec[n] = dict(weave="webbing", dust=0.5, edge_dark=0.35, stitch=(0.3,))
     spec["name_patch"] = dict(weave="patch", dust=0.03, wash=0.0, edge_dark=0.25, stitch=(0.3,), thread=(0.3, 0.3, 0.3))
     spec["rag"] = dict(weave="rag", dust=1.0, wash=0.6, edge_dark=0.2, stitch=())
@@ -463,13 +544,15 @@ def stage_finish(m):
     for ext in ("glb", "fbx"):
         m.export_garment(path=str(OUT / f"Gus-mechanic.{ext}"), weldSeams=True)
     m.render_preview(svgPath=str(OUT / "Gus-mechanic-pattern.svg"))
+    r = m.compare_to_reference(referencePath=str(ROOT / ".dream-loop/concept.png"), outputPath=str(WORK / "compare.png"))
+    print("  compare to concept: iou", r["silhouette"]["iou"], "| deltaE", {p["region"]: p["deltaE"] for p in r["palette"]})
     fit = m.inspect_fit()
     print("  fit:", {k: fit[k] for k in ("garmentCount", "vertexCount", "triangleCount", "penetratedVertices", "maxPenetrationMm")})
     print("  open seams:", [(o["pieceA"], o["pieceB"], o["gapMm"]) for o in fit["openSeams"]])
 
 
 STAGES = {"pants": stage_pants, "tee": stage_tee, "hoodie": stage_hoodie, "jacket": stage_jacket, "trim": stage_trim,
-          "hood": stage_hood, "accessories": stage_accessories, "paint": stage_paint, "finish": stage_finish}
+          "hood": stage_hood, "accessories": stage_accessories, "check": stage_check, "paint": stage_paint, "finish": stage_finish}
 
 
 def main(names):

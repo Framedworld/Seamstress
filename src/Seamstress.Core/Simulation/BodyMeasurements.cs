@@ -41,6 +41,12 @@ public sealed class BodyMeasurements
     public List<ArmMeasure> Arms { get; } = new();
     public List<RidgePoint> ShoulderRidge { get; } = new();
 
+    /// <summary>The head and neck every 2 cm from the neck to the crown, lowest first: where a hood worn up goes.</summary>
+    public List<TapeSection> Head { get; } = new();
+
+    /// <summary>Height of the top of the head above the floor, in cm (the avatar's height when it stands on the floor).</summary>
+    public float HeadTopCm { get; private set; }
+
     private sealed record Loop(float MinX, float MaxX, float MinZ, float MaxZ, float Circumference, int Count)
     {
         public Vector3 Centre(float y) => new((MinX + MaxX) / 2, y, (MinZ + MaxZ) / 2);
@@ -126,6 +132,11 @@ public sealed class BodyMeasurements
                 m.Torso.Add(new TapeSection(name, g.L.Centre(g.Y), g.L.Circumference * 100f, (g.L.MaxX - g.L.MinX) * 100f, (g.L.MaxZ - g.L.MinZ) * 100f));
         }
         Tape(m.Torso, "neck", neck, Central);
+
+        // The head, for a hood worn up.
+        m.HeadTopCm = max.Y * 100f;
+        for (float y = neck; y < max.Y - 0.01f; y += 0.02f)
+            Tape(m.Head, "", y, Central);
 
         // Legs, each on its own.
         foreach (var (list, side) in new[] { (m.LeftLeg, 1f), (m.RightLeg, -1f) })

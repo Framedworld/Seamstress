@@ -66,12 +66,13 @@ public sealed partial class McpToolRegistry
             ("rollCm", "number", "Above 0, the top edge is sewn down too, this far out from the neckline, so the band closes into a padded roll round the neck: the ring a pushed-down hood makes, a shawl collar or a neck roll. heightCm is then the distance round the roll (about 3x the roll's thickness)."),
             ("simulate", "boolean", "Drape it straight away (default true)."),
             ("frames", "integer", "Frames when simulating (default 110).")), "garmentId"),
-        Tool("add_hood", "Building block: a hood for a garment made by Fitted Jacket or Fitted Hoodie (or any garment whose back has edges named neck_l and neck_r and whose two fronts have an edge named neck). Two panels joined down the middle, sewn round the neckline and laid open down the back as a hood falls when not worn. It goes in its own garment, over everything worn so far: add it after the outer layers.", Props(
+        Tool("add_hood", "Building block: a hood for a garment made by Fitted Jacket or Fitted Hoodie (or any garment whose back has edges named neck_l and neck_r and whose two fronts have an edge named neck). Two panels joined down the middle, sewn round the neckline and laid open down the back as a hood falls when not worn, or (up: true) standing round the head as it is worn. It goes in its own garment, over everything worn so far. To get a hood that hangs down the way a real one does, add it up with the hoodie, put the outer layers on over it, then pull it down by the top of its middle seam with pull_cloth (withGarments: the jacket), so it drags the jacket collar on its way down.", Props(
             ("garmentId", "string", "The garment to put the hood on."),
             ("lengthCm", "number", "Hood length from the neck to its tip (default 36)."),
             ("widthCm", "number", "Half width of the open hood (default 26)."),
             ("easePercent", "number", "How much longer than the neckline the hood's neck edge is cut; more gives a fuller cowl (default 12)."),
             ("frontPercent", "number", "How far down each front neck edge the hood is sewn, from the shoulder (default 100). About 30 keeps the hood behind the neck, under a jacket whose collar should show."),
+            ("up", "boolean", "Worn up: the two panels are placed standing round the head (from the avatar's measured head), the middle seam behind it closing over the crown (default false: laid down the back)."),
             ("simulate", "boolean", "Drape it straight away (default true)."),
             ("frames", "integer", "Frames when simulating (default 120).")), "garmentId"),
         Tool("create_garment", "Create a new empty garment layer.", Props(
@@ -237,6 +238,11 @@ public sealed partial class McpToolRegistry
                 ["settleFrames"] = Prop("integer", "Frames simulated after letting go (default 40; 0 keeps the result exactly as pulled)."),
                 ["hold"] = Prop("boolean", "Keep the grabbed cloth pinned where it was pulled to instead of letting go (default false)."),
                 ["creasePercent"] = Prop("number", "Set creases in the whole garment at the pulled shape before letting go, this firmly (0-100; default 0 = no). Without it stiff cloth springs back towards flat once released; with it the pulled folds stay. Same as calling set_creases while holding."),
+                ["withGarments"] = Prop("string", "Other garments that simulate while you pull, colliding with the one pulled: comma-separated garment IDs, or 'all' for every garment that is not frozen. Pulling a hood down over a jacket with the jacket here drags the jacket's collar a little, as it would. Default: only the pulled garment moves."),
+                ["selfCollision"] = Prop("boolean", "Cloth-to-cloth collision while pulling (default: on when withGarments is given, off otherwise)."),
+                ["drag"] = Prop("boolean", "Drag the cloth the way a hand does (the app's Pinch tool): taken hold of and led along, at most 1.5 m/s, inside one continuous simulation in which everything keeps colliding, so it goes round what is in its way instead of being moved straight to each step's target. Use it to pull one garment over another (a hood down over a jacket). steps x framesPerStep frames in all; the core of the grab follows the hand exactly."),
+                ["looseCm"] = Prop("number", "With withGarments: those garments move only within this many cm of the pulled garment and are held still elsewhere for the pull, so a hood dragged down tugs the jacket's neckline without pushing the whole jacket about (10-15 is a good start)."),
+                ["viaCm"] = new JsonObject { ["type"] = "array", ["description"] = "With drag: points the hand passes through on its way to offsetCm, each [dx, dy, dz] in cm from where it took hold (up and back over a head, then down behind it).", ["items"] = NumArrayProp("[dx, dy, dz] in cm.") },
             },
             ["required"] = new JsonArray("pieceId", "x", "y"),
         }),
@@ -346,6 +352,7 @@ public sealed partial class McpToolRegistry
         CritiqueTools.CritiqueDefinition(),
         CritiqueTools.CompareDefinition(),
         CritiqueTools.TuckDefinition(),
+        WrinkleTools.Definition(),
         Tool("render_preview", "Render a shaded, textured PNG of the draped outfit without the desktop app (and/or a 2D pattern SVG). Any camera: named views side by side, or yaw/pitch; frame the whole figure, a point, or one piece for a close look.", new JsonObject
         {
             ["type"] = "object",
@@ -468,6 +475,7 @@ public sealed partial class McpToolRegistry
             "critique_outfit" => CritiqueTools.Critique(_session, args),
             "compare_to_reference" => CritiqueTools.CompareToReference(_session, args),
             "tuck_layers" => CritiqueTools.TuckLayers(_session, args),
+            "match_wrinkles" => WrinkleTools.Match(_session, args),
             "export_garment" => ExportGarment(args),
             "import_mesh_as_pattern" => ImportMeshAsPattern(args),
             "list_body_profiles" => ListBodyProfiles(),
@@ -669,7 +677,7 @@ public sealed partial class McpToolRegistry
         var host = ResolveGarment(OptString(args, "garmentId"));
         var hood = FittedGarments.Hood(_session.Doc, host, BodyMeasurements.Measure(_session.Avatar.Mesh),
             OptFloat(args, "lengthCm", 36f), OptFloat(args, "widthCm", 26f), 1f + OptFloat(args, "easePercent", 12f) / 100f,
-            OptFloat(args, "frontPercent", 100f) / 100f);
+            OptFloat(args, "frontPercent", 100f) / 100f, OptBool(args, "up", false));
         _session.Doc.Garments.Add(hood);
         return BlockReport(new BlockResult(hood, hood.Pieces.ToList(), $"Simulate '{hood.Name}' to drape it."), args, 120);
     }
@@ -1111,6 +1119,19 @@ public sealed partial class McpToolRegistry
         }
         int steps = Math.Clamp(OptInt(args, "steps", 4), 1, 20);
         int frames = Math.Clamp(OptInt(args, "framesPerStep", 20), 1, 400);
+        if (OptBool(args, "drag", false))
+            return DragCloth(args, piece, garment, mesh, at, radius, pull, steps * frames, weights);
+        // Other garments that move with it (a jacket the hood is pulled over), and whether the cloths collide.
+        var alongside = new List<string>();
+        if (OptString(args, "withGarments") is { Length: > 0 } with)
+        {
+            if (with.Trim().Equals("all", StringComparison.OrdinalIgnoreCase))
+                alongside.AddRange(_session.Doc.Garments.Where(g => g.Id != garment.Id && !g.Frozen && !g.Deactivated && g.Visible).Select(g => g.Id));
+            else
+                foreach (var gid in with.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    alongside.Add((_session.Doc.FindGarment(gid) ?? throw new ArgumentException($"Garment '{gid}' not found.")).Id);
+        }
+        bool selfCollision = OptBool(args, "selfCollision", alongside.Count > 0);
         var oldPins = new HashSet<int>(piece.Pins);
         string? oldKey = piece.PinKey;
         object? last = null;
@@ -1126,7 +1147,7 @@ public sealed partial class McpToolRegistry
             piece.Drape = drape;
             piece.Pins = new HashSet<int>(oldKey == mesh.Key ? oldPins.Concat(weights.Keys) : weights.Keys);
             piece.PinKey = mesh.Key;
-            last = _session.RunSimulation(garment.Id, frames, false, true, false, 12);
+            last = _session.RunSimulation(garment.Id, frames, false, true, selfCollision, 12, alongside);
         }
         float creasePercent = OptFloat(args, "creasePercent", 0f);
         int creased = creasePercent > 0
@@ -1139,9 +1160,169 @@ public sealed partial class McpToolRegistry
             piece.PinKey = oldKey == mesh.Key ? oldKey : null;
             int settle = Math.Clamp(OptInt(args, "settleFrames", 40), 0, 600);
             if (settle > 0)
-                last = _session.RunSimulation(garment.Id, settle, false, true, false, 12);
+                last = _session.RunSimulation(garment.Id, settle, false, true, selfCollision, 12, alongside);
         }
         return new { ok = true, pieceId = id, name = piece.Name, grabbedPoints = weights.Count, pulledCm = MathF.Round(pull.Length() * 100f, 1), held = hold, creasedPieces = creased, simulation = last };
+    }
+
+    /// <summary>
+    /// pull_cloth with drag: the solver's own pinch takes hold of the piece at the point and is led through the
+    /// waypoints in one continuous simulation, everything colliding on the way.
+    /// </summary>
+    private object DragCloth(JsonElement args, PatternPiece piece, Garment garment, PieceMesh mesh, Vector2 at, float radiusCm, Vector3 pull,
+        int moveFrames, Dictionary<int, float> weights)
+    {
+        var positions = Mesher.CurrentPositions(piece, mesh);
+        SurfaceLocator.TryLocate(mesh, positions, at, piece.FlipNormals, out var grab, out _, out _);
+        var path = new List<Vector3>();
+        if (args.TryGetProperty("viaCm", out var via) && via.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var p in via.EnumerateArray())
+            {
+                var v = p.EnumerateArray().Select(e => e.GetSingle()).ToArray();
+                if (v.Length != 3)
+                    throw new ArgumentException("viaCm: each point is [dx, dy, dz] in cm.");
+                path.Add(grab + new Vector3(v[0], v[1], v[2]) * 0.01f);
+            }
+        }
+        path.Add(grab + pull);
+        var alongside = new List<string>();
+        if (OptString(args, "withGarments") is { Length: > 0 } with)
+        {
+            if (with.Trim().Equals("all", StringComparison.OrdinalIgnoreCase))
+                alongside.AddRange(_session.Doc.Garments.Where(g => g.Id != garment.Id && !g.Frozen && !g.Deactivated && g.Visible).Select(g => g.Id));
+            else
+                foreach (var gid in with.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    alongside.Add((_session.Doc.FindGarment(gid) ?? throw new ArgumentException($"Garment '{gid}' not found.")).Id);
+        }
+        bool selfCollision = OptBool(args, "selfCollision", alongside.Count > 0);
+        // The hand goes to each waypoint in turn, a share of the frames for each by how far it is.
+        var legs = new List<float>();
+        var from = grab;
+        foreach (var p in path)
+        {
+            legs.Add(Vector3.Distance(from, p));
+            from = p;
+        }
+        float total = MathF.Max(legs.Sum(), 1e-4f);
+        var starts = new List<int>();
+        float walked = 0;
+        foreach (float leg in legs)
+        {
+            starts.Add((int)(moveFrames * walked / total));
+            walked += leg;
+        }
+        // With looseCm, the garments moving with it move only near it: everywhere further than that from the pulled
+        // garment they are held still for the pull (a hood dragged down tugs a jacket's neckline, not the whole jacket).
+        var heldForPull = new List<(PatternPiece Piece, HashSet<int> Pins, string? Key)>();
+        if (TryOptFloat(args, "looseCm") is { } looseCm && alongside.Count > 0)
+            heldForPull = HoldAwayFrom(garment, alongside, MathF.Max(1f, looseCm) * 0.01f);
+        object last;
+        bool hold = OptBool(args, "hold", false);
+        int creased = 0;
+        try
+        {
+        last = _session.RunSimulation(garment.Id, moveFrames, false, true, selfCollision, 12, alongside, (solver, f) =>
+        {
+            if (f == 0)
+                solver.BeginPinch(grab, radiusCm * 0.01f, piece.Id);
+            for (int k = 0; k < starts.Count; k++)
+            {
+                if (f == starts[k])
+                    solver.MovePinch(path[k]);
+            }
+        });
+        // Where the cloth ended up: held there, or creased and let go to settle.
+        var oldPins = new HashSet<int>(piece.Pins);
+        string? oldKey = piece.PinKey;
+        if (hold)
+        {
+            piece.Pins = new HashSet<int>(oldKey == mesh.Key ? oldPins.Concat(weights.Keys) : weights.Keys);
+            piece.PinKey = mesh.Key;
+        }
+        float creasePercent = OptFloat(args, "creasePercent", 0f);
+        creased = creasePercent > 0
+            ? Creases.Set(garment.Pieces, p => _session.Workspace.MeshFor(garment).Find(p.Id), creasePercent / 100f)
+            : 0;
+        if (!hold)
+        {
+            int settle = Math.Clamp(OptInt(args, "settleFrames", 40), 0, 600);
+            if (settle > 0)
+                last = _session.RunSimulation(garment.Id, settle, false, true, selfCollision, 12, alongside);
+        }
+        }
+        finally
+        {
+            foreach (var (held, pins, key) in heldForPull)
+            {
+                held.Pins = pins;
+                held.PinKey = key;
+            }
+        }
+        var reached = Mesher.CurrentPositions(piece, mesh);
+        SurfaceLocator.TryLocate(mesh, reached, at, piece.FlipNormals, out var end, out _, out _);
+        return new
+        {
+            ok = true, pieceId = piece.Id, name = piece.Name, dragged = true, grabbedPoints = weights.Count,
+            handPathCm = MathF.Round(total * 100f, 1), pointReachedCm = MathF.Round(Vector3.Distance(end, grab + pull) * 100f, 1),
+            held = hold, creasedPieces = creased, movedWith = alongside.Select(id => _session.Doc.FindGarment(id)!.Name), simulation = last,
+        };
+    }
+
+    /// <summary>
+    /// Pins, for the length of a pull, the cloth of <paramref name="others"/> that is further than
+    /// <paramref name="reach"/> (m) from every point of <paramref name="pulled"/>. Returns each changed piece's own pins,
+    /// to put back afterwards.
+    /// </summary>
+    private List<(PatternPiece Piece, HashSet<int> Pins, string? Key)> HoldAwayFrom(Garment pulled, IReadOnlyCollection<string> others, float reach)
+    {
+        var near = new HashSet<(int, int, int)>();
+        (int, int, int) Cell(Vector3 p) => ((int)MathF.Floor(p.X / reach), (int)MathF.Floor(p.Y / reach), (int)MathF.Floor(p.Z / reach));
+        var pulledPoints = new List<Vector3>();
+        var pulledMesh = _session.Workspace.MeshFor(pulled);
+        foreach (var pm in pulledMesh.Pieces)
+        {
+            if (pulled.FindPiece(pm.PieceId) is { } pp)
+                pulledPoints.AddRange(Mesher.CurrentPositions(pp, pm));
+        }
+        var grid = new Dictionary<(int, int, int), List<Vector3>>();
+        foreach (var p in pulledPoints)
+        {
+            var c = Cell(p);
+            if (!grid.TryGetValue(c, out var list))
+                grid[c] = list = new List<Vector3>();
+            list.Add(p);
+        }
+        bool Near(Vector3 q)
+        {
+            var (cx, cy, cz) = Cell(q);
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dz = -1; dz <= 1; dz++)
+                        if (grid.TryGetValue((cx + dx, cy + dy, cz + dz), out var list) && list.Any(p => Vector3.DistanceSquared(p, q) <= reach * reach))
+                            return true;
+            return false;
+        }
+        var saved = new List<(PatternPiece, HashSet<int>, string?)>();
+        foreach (var id in others)
+        {
+            var g = _session.Doc.FindGarment(id)!;
+            var gm = _session.Workspace.MeshFor(g);
+            foreach (var pm in gm.Pieces)
+            {
+                if (g.FindPiece(pm.PieceId) is not { } p || p.Drape == null || p.DrapeKey != pm.Key)
+                    continue;
+                var pos = Mesher.CurrentPositions(p, pm);
+                var pins = new HashSet<int>(p.PinKey == pm.Key ? p.Pins : Enumerable.Empty<int>());
+                for (int i = 0; i < pos.Length; i++)
+                    if (!Near(pos[i]))
+                        pins.Add(i);
+                saved.Add((p, p.Pins, p.PinKey));
+                p.Pins = pins;
+                p.PinKey = pm.Key;
+            }
+        }
+        return saved;
     }
 
     private object SetCreases(JsonElement args)
