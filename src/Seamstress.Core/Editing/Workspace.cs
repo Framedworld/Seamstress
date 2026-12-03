@@ -732,10 +732,13 @@ public sealed partial class Workspace
         return added;
     }
 
-    public bool FitCollisionForm(string id)
+    public bool FitCollisionForm(string id) => ActiveGarment is { } active && FitCollisionForm(id, active.Id);
+
+    /// <summary>Centres and sizes a form to a garment as it is now, and limits the form to that garment.</summary>
+    public bool FitCollisionForm(string id, string garmentId)
     {
         var form = Document.FindCollider(id);
-        var garment = ActiveGarment;
+        var garment = Document.FindGarment(garmentId);
         if (form == null || garment == null || !TryCollisionBounds(garment, out var min, out var max))
             return false;
         History.Execute(Lang.T("Fit collision form"), doc =>

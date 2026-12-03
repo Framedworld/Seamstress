@@ -62,18 +62,39 @@ step named `Agent: <tool>`.
 |---|---|
 | Project | `new_project`, `open_project`, `save_project`, `get_project_summary`, `export_garment` (.glb .gltf .obj .fbx .svg), `live_link` (work in the open window or headless) |
 | Body | `load_avatar`, `get_avatar_landmarks`, `list_body_profiles`, `save_body_profile`, `load_body_profile`, `step_pose`, `play_animation`, `refit_garment_to_body`, `inspect_metahuman_dna` |
-| Garments | `create_garment`, `set_garment` (name, layer, body offset, mesh density, thickness, visibility, `frozen`, `deactivated`), `add_template_garment` (fitted tee, trousers, jacket and hoodie cut to the body; trousers take `outseamBackCm` and `hemGirthCm`) |
+| Garments | `create_garment`, `set_garment` (name, layer, body offset, mesh density, thickness, visibility, `frozen`, `deactivated`, `inflation`), `add_template_garment` (fitted tee, trousers, jacket and hoodie cut to the body; trousers take `outseamBackCm` and `hemGirthCm`) |
 | Pieces | `add_piece`, `add_rectangle_piece`, `mirror_piece`, `cut_piece`, `inset_band`, `delete_piece`, `arrange_piece_3d`, `layout_pattern`, `import_mesh_as_pattern` |
 | Shaping inside a piece | `add_internal_line` (a line the mesh follows; with `foldAngle` a fold line: crease, cuff, lapel roll), `set_fold_line`, `delete_internal_line`, `add_dart` (`atCm`, `widthCm`, `lengthCm` or the point), `add_pleats` (knife pleats along an edge: `count`, `depthCm`, `fromCm`, `toCm`, `stitchDownCm`) |
 | Sewing | `sew_edges`, `sew_named`, `auto_sew`, `sew_surface_stitch`, `reverse_seam`, `delete_seam` |
 | Blocks | `add_patch` (patch, pocket, flap; on a piece or centred on a seam), `add_tube` (sleeve, cuff, leg), `add_collar` (stand, gathered cowl, or with `rollCm` a padded roll such as a pushed-down hood), `add_hood` (laid down the back, or with `up` worn on the head), `add_hardware` (snap, button, rivet, bar, buckle, pen, handle, wrench, custom) |
 | Fabric and look | `set_fabric`, `set_material`, `pin_piece`, `set_creases` |
+| Collision forms | `add_collision_form` (sphere, capsule or box; `fitToGarment`, or `around: "head"` for holding a hood up), `set_collision_form` (move, turn, resize, `collides`, `visible`, friction, `garmentId`), `delete_collision_form`; `get_project_summary` lists them |
 | Simulation | `simulate`, `set_quality` (draft or final), `pull_cloth` (with `withGarments`, other garments move with it and collide; with `drag`, led like the app's Pinch tool through `viaCm` waypoints), `match_wrinkles` (the wrinkles of a reference picture laid in as fold lines), `reset_drape`, `inspect_fit`, `fit_map` (stretch, pressure and distance to the body, with the worst places), `ease_pattern` (let the pattern out where it is stretched across, row by row; reports first, `apply` changes it), `locate_on_piece` |
 | Looking | `render_preview` (shaded and textured PNG from any angle, framed on the figure, a point or one piece; 2D pattern SVG) |
 | Checking | `critique_outfit` (ranked list of concrete problems, each with a place and a suggested fix), `compare_to_reference` (render with a reference picture's camera, side by side, with silhouette and colour scores), `tuck_layers` (put inner layers showing through, or hems over the layer worn over them, back under it without simulating) |
 
 Edges can be given by number or by name everywhere. A back piece is turned round, so its own pattern x runs the other
 way (pattern x = -body x) when you refer to points on it, for example in `add_patch`.
+
+## Collision forms
+
+A collision form is a rigid sphere, capsule or box that pushes the cloth out while it simulates, like a dress form or
+a mould. Forms are saved with the project and shown as ghosts in the app; they are never exported. Sizes are in cm,
+positions in metres in the avatar's space; `garmentId` limits a form to one garment (by default every garment
+collides with it), and `collides: false` turns it off without deleting it.
+
+- **A hood worn up:** `add_collision_form` with `around: "head"` (a sphere on the measured head, a little larger
+  than it) and `garmentId` the hoodie, so only the hoodie touches it. Drape the hood over it, freeze the hoodie (or
+  the hood's garment), then `set_collision_form` with `collides: false`: the hood keeps its rounded shape and no
+  longer needs the form.
+- **Collars and shoulders:** a capsule (`diameterCm`, `heightCm`, turned with `rotationDeg`) under a roll collar or
+  along a shoulder, or a box (`sizeCm`) under a stiff stand, holds the cloth out while it settles.
+- `fitToGarment` centres and sizes a form round a garment as it is now, as the app's **+ Collision Form** does.
+- Forms are static: they stay where they were put, and `play_animation` leaves them out (the body would move away
+  from them). While a simulation has a colliding form, or a garment with inflation, it runs on the CPU.
+- **Inflation** (`set_garment` `inflation`, 0-100%) is a different thing: pressure that puffs a garment out from its
+  own centre once its seams have closed, like a soft balloon. It only makes sense for closed pieces (a pillow, a puff
+  ball); an open garment just balloons out of shape.
 
 ## Rigged export
 

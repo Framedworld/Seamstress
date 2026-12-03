@@ -203,6 +203,10 @@ jacket. What makes it read as the hoodie's rather than the jacket's: the hoodie'
   `frontPercent` 100, soft fleece) laid down the back; drape them, then freeze the jacket and settle them again.
   Frozen while they drape, the jacket traps them under its neckline, where they are sewn.
 - Hoods are cut with a bowed back seam (as real hoods are), so they hold volume and cup a head.
+- **Holding a hood up with a collision form:** `add_collision_form` with `around: "head"` and `garmentId` the hoodie
+  puts a sphere a little larger than the measured head where the hood goes; only the hoodie touches it. Drape the hood
+  over it, freeze the hoodie, then `set_collision_form` `collides: false` so the hood keeps its shape on its own.
+  Forms are static and are left out while an animation plays (see docs/MCP.md, Collision forms).
 - **Worn up, then pulled down (layered, experimental):** `add_hood` with `up: true` places the panels round the head
   from the measured head; a roomy hood slides off unless the top of its middle seam is held on the crown (`pull_cloth`
   `hold`). Put it on with the hoodie, freeze it while the jacket goes on (the jacket closes over its base), then put

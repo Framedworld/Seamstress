@@ -10,6 +10,8 @@ using Xunit.Abstractions;
 
 namespace Seamstress.Tests;
 
+// These switch the process-wide ClothAcceleration.Enabled, so they run one at a time.
+[Collection("Cloth acceleration")]
 public class CudaClothTests
 {
     private readonly ITestOutputHelper _output;

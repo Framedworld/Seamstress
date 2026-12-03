@@ -15,11 +15,11 @@ public sealed partial class McpToolRegistry
 
     public McpToolRegistry(GarmentSession session) => _session = session;
 
-    public JsonArray GetToolDefinitions() => WithFoldTools(new(
+    public JsonArray GetToolDefinitions() => WithCollisionTools(WithFoldTools(new(
         Tool("new_project", "Start a fresh empty Seamstress project.", Props(("name", "string", "Optional project name."))),
         Tool("open_project", "Open an existing *.garment.json project file.", Props(("path", "string", "Path to .garment.json file.")), "path"),
         Tool("save_project", "Save the current project to a *.garment.json file (can be opened directly in the Seamstress desktop GUI).", Props(("path", "string", "Output .garment.json path.")), "path"),
-        Tool("get_project_summary", "Inspect all garments, pattern pieces (with point coordinates and edge lengths), seams, materials, and compute backend.", Props()),
+        Tool("get_project_summary", "Inspect all garments, pattern pieces (with point coordinates and edge lengths), seams, materials, collision forms, and compute backend.", Props()),
         Tool("load_avatar", "Use a body mesh file as this project's avatar: OBJ (Y up), binary FBX or glTF/GLB (their own axes and units are converted). Returns tape measurements. The saved project remembers the file and scale.", new JsonObject
         {
             ["type"] = "object",
@@ -91,7 +91,8 @@ public sealed partial class McpToolRegistry
             ("thicknessMm", "number", "Garment-wide collision thickness in mm."),
             ("visible", "boolean", "Show or hide the garment."),
             ("frozen", "boolean", "Freeze: it holds still, and the garments you simulate still collide with it."),
-            ("deactivated", "boolean", "Deactivate: leave it out of the simulation entirely (not simulated, not collided with; other cloth passes through it). It stays visible, drawn faded. False switches it back on."))),
+            ("deactivated", "boolean", "Deactivate: leave it out of the simulation entirely (not simulated, not collided with; other cloth passes through it). It stays visible, drawn faded. False switches it back on."),
+            ("inflation", "number", "Inflation, 0-100%: pressure that puffs a closed garment out from its centre like a soft balloon once its seams have closed; 0 turns it off. Only for closed pieces (a pillow, a puff ball), not for open garments. Simulates on the CPU."))),
         Tool("set_quality", "Switch simulation quality for the whole project. Draft meshes every garment no finer than about 2 cm (hard parts keep their detail), so big outfits simulate several times faster while you build and arrange; Final uses each garment's own particle distance. Drapes, pins and creases are carried across to the other meshes through the 2D pattern. Refine to final before exporting or judging fine folds; creases carried from Draft are softer and may need setting again.", Props(
             ("quality", "string", "draft or final."),
             ("draftParticleDistance", "number", "Optional: the Draft mesh's particle distance in cm (default 2)."))),
@@ -423,7 +424,7 @@ public sealed partial class McpToolRegistry
             ("selfCollision", "boolean", "Enable cloth self-collision during this pose step (default false)."),
             ("useGpu", "boolean", "Use CUDA GPU acceleration (default true).")), "targetObjPath"),
         PlayAnimationTool()
-    ));
+    )));
 
     public object Dispatch(string name, JsonElement args)
     {
@@ -485,6 +486,7 @@ public sealed partial class McpToolRegistry
             "refit_garment_to_body" => RefitGarmentToBody(args),
             "step_pose" => StepPose(args),
             _ when IsFoldTool(name) => DispatchFolds(name, args),
+            _ when IsCollisionTool(name) => DispatchCollisionForms(name, args),
             "play_animation" => PlayAnimation(args),
             _ => throw new ArgumentException($"Unknown tool '{name}'."),
         };
@@ -572,6 +574,7 @@ public sealed partial class McpToolRegistry
                 visible = g.Visible,
                 frozen = g.Frozen,
                 deactivated = g.Deactivated,
+                inflation = g.Inflation,
                 particleDistance = g.ParticleDistance,
                 topology = g.Topology.ToString(),
                 thicknessMm = g.Thickness,
@@ -609,6 +612,7 @@ public sealed partial class McpToolRegistry
                     reversed = s.Reversed,
                 }),
             }),
+            collisionForms = doc.Colliders.Select(DescribeForm),
         };
     }
 
@@ -726,10 +730,12 @@ public sealed partial class McpToolRegistry
             g.Frozen = frozen.GetBoolean();
         if (args.TryGetProperty("deactivated", out var off) && off.ValueKind is JsonValueKind.True or JsonValueKind.False)
             g.Deactivated = off.GetBoolean();
+        if (TryOptFloat(args, "inflation") is { } inflation && float.IsFinite(inflation))
+            g.Inflation = Math.Clamp(inflation, 0f, 100f);
         return new
         {
             garmentId = g.Id, name = g.Name, layer = g.Layer, bodyOffsetMm = g.BodyOffset, particleDistance = g.ParticleDistance,
-            thicknessMm = g.Thickness, visible = g.Visible, frozen = g.Frozen, deactivated = g.Deactivated,
+            thicknessMm = g.Thickness, visible = g.Visible, frozen = g.Frozen, deactivated = g.Deactivated, inflation = g.Inflation,
         };
     }
 

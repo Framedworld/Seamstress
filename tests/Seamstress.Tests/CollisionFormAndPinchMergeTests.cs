@@ -13,6 +13,8 @@ namespace Seamstress.Tests;
 /// How upstream's collision forms, inflation and adjustable pinch size work together with this fork's CUDA
 /// accelerator and rigid pinch core.
 /// </summary>
+// These switch the process-wide ClothAcceleration.Enabled, so they run one at a time.
+[Collection("Cloth acceleration")]
 public class CollisionFormAndPinchMergeTests
 {
     private readonly ITestOutputHelper _output;
