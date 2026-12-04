@@ -28,6 +28,11 @@ public static partial class GarmentFile
     private static string N(float v) => (MathF.Round(v, 4) + 0f).ToString("0.####", CultureInfo.InvariantCulture);
     private static string V(Vector2 v) => $"[{N(v.X)}, {N(v.Y)}]";
     private static string V(Vector3 v) => $"[{N(v.X)}, {N(v.Y)}, {N(v.Z)}]";
+    // Pattern geometry is written exactly (the shortest text that reads back as the same float): the mesh, and with it
+    // the key a drape, creases and pins are kept against, is built from these points, so a point rounded on saving can
+    // move a mesh vertex across the key's rounding and the drape is dropped on loading.
+    private static string X(float v) => (v + 0f).ToString(CultureInfo.InvariantCulture);
+    private static string XV(Vector2 v) => $"[{X(v.X)}, {X(v.Y)}]";
 
     /// <summary>Serializes a document. Texture paths inside <paramref name="baseFolder"/> are stored relative to it.</summary>
     public static string Serialize(Document doc, string? baseFolder = null)
@@ -233,8 +238,8 @@ public static partial class GarmentFile
         {
             string name = string.IsNullOrEmpty(point.EdgeName) ? "" : $", \"edge\": {JsonSerializer.Serialize(point.EdgeName)}";
             return point.Curve is { } c
-                ? $"{{ \"at\": {V(point.Position)}, \"curve\": {V(c)}{name} }}"
-                : $"{{ \"at\": {V(point.Position)}{name} }}";
+                ? $"{{ \"at\": {XV(point.Position)}, \"curve\": {XV(c)}{name} }}"
+                : $"{{ \"at\": {XV(point.Position)}{name} }}";
         }
         w.WritePropertyName("points");
         w.WriteRawValue(Lines(p.Points.Select(Point), 6));

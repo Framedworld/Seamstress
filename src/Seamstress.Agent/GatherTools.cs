@@ -41,6 +41,7 @@ public static class GatherTools
                 ["axis"] = P("string", "bunch: y (default: lines across at fromCm/toCm of pattern Y, bunching along a sleeve or leg) or x."),
                 ["percent"] = P("number", "bunch: how much shorter the band is at rest, 1 to 50 (default 25)."),
                 ["creases"] = P("boolean", "bunch: set creases on the band after simulating, so its folds stay (default false)."),
+                ["channelCm"] = P("number", "bunch: ruche instead of shorten. The band keeps its length and a strip this wide along each of its two sides (the sides across the bunching direction: on a sleeve, the underarm seam) is made percent shorter, like elastic in a channel, so the band buckles into folds. 0 (default) makes the whole band shorter, which only shortens it (pulls a sleeve up) without folds."),
                 ["simulate"] = P("boolean", "Simulate the garment afterwards and measure (default true)."),
                 ["frames"] = P("integer", "Frames to simulate (default 90)."),
                 ["useGpu"] = P("boolean", "Simulate on the GPU when there is one (default true)."),
@@ -172,7 +173,8 @@ public static class GatherTools
         bool alongY = (ToolArgs.Str(args, "axis") ?? "y").Trim().ToLowerInvariant() != "x";
         float percent = ToolArgs.Float(args, "percent") ?? 25f;
 
-        var made = ws.BunchBetween(pieceId, alongY, from, to, percent);
+        float channel = ToolArgs.Float(args, "channelCm") ?? 0f;
+        var made = ws.BunchBetween(pieceId, alongY, from, to, percent, channel);
         var band = made.Band;
         var garment = session.Doc.GarmentOfPiece(band.Id)!;
         var (min, max) = Outline.Bounds(band);
@@ -192,6 +194,7 @@ public static class GatherTools
             pieces = made.Pieces.Select(p => new { id = p.Id, name = p.Name }),
             axis = alongY ? "y" : "x",
             shrink = MathF.Round(made.Shrink, 3),
+            channelCm = channel > 0 ? channel : (float?)null,
             patternCm = MathF.Round(pattern, 2),
             restCm = MathF.Round(pattern * made.Shrink, 2),
             drapedCm = Round(draped),

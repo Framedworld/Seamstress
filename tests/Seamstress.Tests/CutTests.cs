@@ -199,4 +199,28 @@ public class CutTests
         Assert.Single(ws.Document.Garments[0].Pieces);
         Near(3000, Area(Find(ws, piece.Id)));
     }
+
+    [Fact]
+    public void FoldLinesGoToThePartTheyLieOn()
+    {
+        var (ws, piece) = One();
+        var o = piece.Origin;
+        PatternPoint P(float x, float y) => new() { Position = new Vector2(x, y) - o };
+        var across = ws.AddInternalLine(piece.Id, new[] { P(10, 25), P(50, 25) }, foldAngle: 170, valley: true);   // crosses the cut
+        var right = ws.AddInternalLine(piece.Id, new[] { P(40, 5), P(40, 45) }, foldAngle: 120);                    // on the right part only
+        var outcome = ws.CutPieces(new Vector2(30, -20), new Vector2(30, 70));
+
+        var left = Find(ws, piece.Id);
+        var other = outcome.Pieces.Single(p => p.Id != piece.Id);
+        var leftLine = Assert.Single(left.InternalLines);
+        Assert.Equal(across.Id, leftLine.Id);
+        Assert.Equal(170, leftLine.FoldAngle);
+        Near(20, Vector2.Distance(leftLine.Points[0].Position, leftLine.Points[^1].Position), 0.15f);
+        Assert.Equal(2, other.InternalLines.Count);
+        Assert.Contains(other.InternalLines, l => l.Id == right.Id && l.FoldAngle == 120);
+        var otherHalf = Assert.Single(other.InternalLines, l => l.Id != right.Id);
+        Assert.Equal(170, otherHalf.FoldAngle);
+        Assert.True(otherHalf.Valley);
+        Near(20, Vector2.Distance(otherHalf.Points[0].Position, otherHalf.Points[^1].Position), 0.15f);
+    }
 }
