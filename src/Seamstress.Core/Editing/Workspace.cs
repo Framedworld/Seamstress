@@ -1847,8 +1847,9 @@ public sealed partial class Workspace
                 var piece = garment.FindPiece(pieceId)!;
                 var old = piece.Clone();
                 var shapes = plan.Result.Shapes;
+                var usedLineIds = new HashSet<string>();
 
-                ApplyCutShape(piece, shapes[0], old);
+                ApplyCutShape(piece, shapes[0], old, usedLineIds);
                 MapCutEdges(mappings, pieceId, piece.Id, shapes[0]);
                 made.Add(piece);
                 sourceOf[piece.Id] = pieceId;
@@ -1869,7 +1870,7 @@ public sealed partial class Workspace
                         Uv = old.Uv.Clone(),
                         FlipNormals = old.FlipNormals,
                     };
-                    ApplyCutShape(added, shapes[i], old);
+                    ApplyCutShape(added, shapes[i], old, usedLineIds);
                     garment.Pieces.Insert(at + i, added);
                     if (listed >= 0)
                         garment.LayerOrder.Insert(listed + i, added.Id);
@@ -2085,13 +2086,87 @@ public sealed partial class Workspace
         return !Outline.FlattenHoles(piece).Any(h => Outline.Contains(h, local));
     }
 
-    private static void ApplyCutShape(PatternPiece target, Cut.Shape shape, PatternPiece old)
+    private static void ApplyCutShape(PatternPiece target, Cut.Shape shape, PatternPiece old, HashSet<string> usedLineIds)
     {
         target.Points = shape.Outline.Select(p => p.Clone()).ToList();
         target.Holes = shape.Holes.Select(h => h.Select(p => p.Clone()).ToList()).ToList();
+        target.InternalLines = LinesWithin(old.InternalLines, target, usedLineIds);
         Place(old, target);
         target.ClearDrape();
         target.ClearPins();
+    }
+
+    /// <summary>
+    /// The internal lines (fold lines, creases, pleat lines) of a cut piece that lie on one of its parts: a line wholly
+    /// on the part is kept as it is, a line the cut crosses is clipped to the stretch of it on the part (a straight
+    /// line between where it enters and leaves), and stretches shorter than a centimetre are left out. A line keeps its
+    /// id (and what it is tacked to) on the first part it is given to; a second part gets a copy with an id of its own.
+    /// </summary>
+    private static List<InternalLine> LinesWithin(IReadOnlyList<InternalLine> lines, PatternPiece part, HashSet<string> usedLineIds)
+    {
+        const float Step = 0.1f, MinLength = 1f, Tolerance = 0.05f;
+        var outline = Outline.Flatten(part);
+        bool On(Vector2 p)
+        {
+            if (Outline.Contains(part, p))
+                return true;
+            for (int i = 0; i < outline.Count; i++)
+            {
+                if (Outline.DistanceToSegment(p, outline[i], outline[(i + 1) % outline.Count], out _) < Tolerance)
+                    return true;
+            }
+            return false;
+        }
+        InternalLine Copy(InternalLine line, List<PatternPoint> points)
+        {
+            var copy = line.Clone();
+            copy.Points = points;
+            if (!usedLineIds.Add(copy.Id))
+            {
+                copy.Id = Document.NewId();
+                copy.TackLineId = null;
+                usedLineIds.Add(copy.Id);
+            }
+            return copy;
+        }
+
+        var kept = new List<InternalLine>();
+        foreach (var line in lines)
+        {
+            var at = line.Points.Select(p => p.Position).ToList();
+            if (at.Count < 2)
+                continue;
+            if (at.All(On))
+            {
+                kept.Add(Copy(line, line.Points.Select(p => p.Clone()).ToList()));
+                continue;
+            }
+            // Walk the line in small steps and keep each run of it that lies on the part.
+            var samples = new List<Vector2>();
+            for (int i = 0; i + 1 < at.Count; i++)
+            {
+                int n = Math.Max(1, (int)MathF.Ceiling(Vector2.Distance(at[i], at[i + 1]) / Step));
+                for (int k = 0; k < n; k++)
+                    samples.Add(Vector2.Lerp(at[i], at[i + 1], k / (float)n));
+            }
+            samples.Add(at[^1]);
+            int start = -1;
+            for (int i = 0; i <= samples.Count; i++)
+            {
+                bool on = i < samples.Count && On(samples[i]);
+                if (on && start < 0)
+                    start = i;
+                else if (!on && start >= 0)
+                {
+                    var a = samples[start];
+                    var b = samples[i - 1];
+                    if (Vector2.Distance(a, b) >= MinLength)
+                        kept.Add(Copy(line, new List<PatternPoint> { new() { Position = a }, new() { Position = b } }));
+                    start = -1;
+                }
+            }
+        }
+        return kept;
     }
 
     private static void MapCutEdges(Dictionary<(string Piece, int Edge), (string Piece, int Edge, bool Flipped)> mappings,

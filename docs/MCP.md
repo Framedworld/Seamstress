@@ -431,8 +431,12 @@ and measures the result on the draped cloth. `simulate: false` only makes the ch
   the part of the piece between two lines across it is cut into a band of its own, sewn to the parts either side and
   to everything the piece was sewn to (a seam on a divided edge is split to match, dividing the edge it was sewn to at
   the same place), and made `percent` shorter at rest along the axis, so it ruches: a pushed-up sleeve, a ruched side.
-  Lines past the piece's ends need no cut (the whole piece shrinks). `creases: true` sets creases on the band once
-  draped, so its folds stay. The reply gives the band's span on the pattern, at rest and draped.
+  Lines past the piece's ends need no cut (the whole piece shrinks). Shortened as a whole, the band only gets shorter
+  (it pulls a sleeve up, without folds). With `channelCm` (2-3 cm) it ruches instead: the band keeps its length and a
+  strip that wide along each of its two sides (on a sleeve, either side of the underarm seam) is made `percent`
+  shorter, like elastic in a channel, so the cloth between buckles into folds. `creases: true` sets creases on the
+  band once draped, so its folds stay. The reply gives the band's span on the pattern, at rest and draped. Bunch a
+  sleeve after it has draped: its parts keep their drape and fold lines (a cuff fold line goes with the part it is on).
 - Elastic and bunching add pieces (`band`, `pieces`) and are one undo step each with their simulation.
 
 ## Testing a fabric's drape
@@ -455,6 +459,8 @@ cloth hangs until it is still (`maxFrames`, default 360).
 - **Mesh spacing matters.** The simulation drapes softer on finer meshes, as garments do, so the test drapes at the
   spacing the garment uses: the copied piece's own, otherwise 2 cm (the garment default), or `particleDistanceCm`. At
   2 cm the presets land near real cloth (silk about 0.17, denim about 0.59, leather about 0.63); at 1 cm everything
-  reads softer. Compare fabrics at the same spacing.
+  reads softer. Compare fabrics at the same spacing. At 0.85 cm even `bend` 100 measures only about 0.45 (canvas at
+  bend 90 measures 0.34, the jersey range): a fine-meshed garment cannot drape as stiff as real canvas, so its shape
+  has to come from creases and fold lines.
 - `imagePath` writes a PNG of each draped circle from above and from the side (with several fabrics, each fabric's
   name is added before the extension).

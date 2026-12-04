@@ -58,6 +58,38 @@ public class GatherClothTests
     }
 
     [Fact]
+    public void ChannelsShortenOnlyStripsAlongTheSidesSoTheBandRuches()
+    {
+        var ws = new Workspace();
+        var shirt = ws.AddTemplate("T-Shirt");
+        var sleeve = shirt.Pieces.Single(p => p.Name == "Sleeve L");
+        var (sMin, sMax) = Outline.Bounds(sleeve);
+
+        var bunch = ws.BunchBetween(sleeve.Id, alongY: true, 4, 12, 40, channelCm: 2);
+
+        Assert.Equal(5, bunch.Pieces.Count);                     // above, below, the band and a channel at each side
+        Assert.Equal(1f, bunch.Band.Physics.ShrinkWarp);         // the band keeps its length...
+        var channels = bunch.Pieces.Where(p => p.Name.Contains("channel")).ToList();
+        Assert.Equal(2, channels.Count);
+        Assert.All(channels, c => Assert.Equal(0.6f, c.Physics.ShrinkWarp, 0.001f));   // ...the channels draw it in
+        foreach (var c in channels)
+        {
+            var (min, max) = Outline.Bounds(c);
+            Assert.Equal(4, min.Y, 0.05f);
+            Assert.Equal(12, max.Y, 0.05f);
+            Assert.InRange(max.X - min.X, 1.9f, 5f);             // a narrow strip along a slanted side
+        }
+        var (bMin, bMax) = Outline.Bounds(bunch.Band);
+        Assert.True(bMax.X - bMin.X > sMax.X - sMin.X - 10);
+        // The channels are sewn to the band and to each other's sides as the underarm seam was: everything still sewn.
+        AssertSeamsValid(shirt, 0.45f, s => bunch.Pieces.Any(p => p.Id == s.A.PieceId) && bunch.Pieces.Any(p => p.Id == s.B.PieceId));
+        foreach (var c in channels)
+            Assert.Contains(shirt.Seams, s => (s.A.PieceId == c.Id) != (s.B.PieceId == c.Id) && (s.A.PieceId == bunch.Band.Id || s.B.PieceId == bunch.Band.Id));
+        ws.History.Undo();
+        Assert.Equal(4, ws.Document.Garments[0].Pieces.Count);
+    }
+
+    [Fact]
     public void BunchingTheSkirtFrontDividesTheBacksSideSeamsToMatch()
     {
         var ws = new Workspace();

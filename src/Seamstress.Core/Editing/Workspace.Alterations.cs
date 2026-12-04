@@ -212,8 +212,10 @@ public sealed partial class Workspace
     /// otherwise, in local centimetres) into a band of its own, sewn back where it was cut and to everything its edges
     /// were sewn to, and makes it <paramref name="percent"/> shorter at rest along that direction, so it bunches up
     /// when simulated (a ruched sleeve, a pushed-up cuff). Lines past the piece's ends need no cut. One undo step.
+    /// With <paramref name="channelCm"/>, the band keeps its length and two strips that wide along its sides are made
+    /// shorter instead (elastic in a channel), so it ruches into folds rather than just getting shorter.
     /// </summary>
-    public ShrinkBand BunchBetween(string pieceId, bool alongY, float from, float to, float percent)
+    public ShrinkBand BunchBetween(string pieceId, bool alongY, float from, float to, float percent, float channelCm = 0)
     {
         if (!float.IsFinite(from) || !float.IsFinite(to) || !float.IsFinite(percent))
             throw new ArgumentException("from, to and percent must be numbers.");
@@ -223,6 +225,8 @@ public sealed partial class Workspace
             throw new ArgumentException("The two lines must be at least 0.5 cm apart.");
         if (percent <= 0 || percent > (1 - MinShrink) * 100)
             throw new ArgumentException($"percent must be above 0 and at most {(1 - MinShrink) * 100:0}.");
+        if (!float.IsFinite(channelCm) || channelCm < 0)
+            throw new ArgumentException("channelCm must be 0 or more.");
         var piece = Document.FindPiece(pieceId) ?? throw new ArgumentException($"Piece '{pieceId}' not found.");
         float Along(Vector2 p) => alongY ? p.Y : p.X;
         (float Lo, float Hi) Range(PatternPiece p)
@@ -263,18 +267,73 @@ public sealed partial class Workspace
                 band = parts.Where(p => Range(p).Hi <= to + 0.05f).OrderByDescending(Outline.Area).FirstOrDefault()
                     ?? throw new ArgumentException("The cut did not leave a part between the lines.");
             }
+            // With channels, the band keeps its length and only a strip along each of its two sides is made shorter
+            // (as elastic run through a channel along a seam), so the cloth between has more length than room and
+            // buckles into folds. Made shorter itself, the whole band only gets shorter.
+            var shortened = new List<PatternPiece> { band };
+            if (channelCm > 0)
+            {
+                shortened.Clear();
+                foreach (bool low in new[] { true, false })
+                {
+                    var (a, b) = ChannelLine(band, alongY, low, channelCm);
+                    var parts = CutAcross(band.Id, a, b);
+                    touched.AddRange(parts.Where(p => !touched.Contains(p)));
+                    float Side(PatternPiece p)
+                    {
+                        var (min, max) = Outline.Bounds(p);
+                        return alongY ? (min.X + max.X) / 2 : (min.Y + max.Y) / 2;
+                    }
+                    var ordered = parts.OrderBy(Side).ToList();
+                    shortened.Add(low ? ordered[0] : ordered[^1]);
+                    band = low ? ordered[^1] : ordered[0];
+                }
+            }
             var chosen = band;
+            var strips = shortened;
             History.Execute(Lang.T("Bunch cloth"), doc =>
             {
                 if (chosen != piece)
                     chosen.Name = doc.UniqueName($"{piece.Name} bunch");
-                if (alongY)
-                    chosen.Physics.ShrinkWarp = shrink;
-                else
-                    chosen.Physics.ShrinkWeft = shrink;
+                foreach (var strip in strips)
+                {
+                    if (strip != chosen)
+                        strip.Name = doc.UniqueName($"{piece.Name} channel");
+                    if (alongY)
+                        strip.Physics.ShrinkWarp = shrink;
+                    else
+                        strip.Physics.ShrinkWeft = shrink;
+                }
             });
         });
         return new ShrinkBand(band, alongY, shrink, 0, touched);
+    }
+
+    /// <summary>
+    /// A line <paramref name="channelCm"/> in from one side of a band (the low or the high side across the bunching
+    /// direction), parallel to that side as it runs from one end of the band to the other, long enough to cut across.
+    /// </summary>
+    private static (Vector2 A, Vector2 B) ChannelLine(PatternPiece band, bool alongY, bool low, float channelCm)
+    {
+        // Work in (along, across) coordinates: along is the bunching direction.
+        Vector2 ToAc(Vector2 p) => alongY ? new Vector2(p.Y, p.X) : p;
+        var outline = Outline.Flatten(band).Select(ToAc).ToList();
+        float lo = outline.Min(p => p.X), hi = outline.Max(p => p.X);
+        Vector2 Corner(float at)
+        {
+            var near = outline.Where(p => MathF.Abs(p.X - at) < 0.3f).ToList();
+            return low ? near.MinBy(p => p.Y) : near.MaxBy(p => p.Y);
+        }
+        var start = Corner(lo);
+        var end = Corner(hi);
+        var dir = Vector2.Normalize(end - start);
+        var inward = new Vector2(-dir.Y, dir.X) * (low ? 1 : -1);
+        if (inward.Y * (low ? 1 : -1) < 0)
+            inward = -inward;
+        var a = start + inward * channelCm - dir * 5;
+        var b = end + inward * channelCm + dir * 5;
+        Vector2 FromAc(Vector2 p) => alongY ? new Vector2(p.Y, p.X) : p;
+        return (FromAc(a), FromAc(b));
     }
 
     /// <summary>

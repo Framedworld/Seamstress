@@ -21,7 +21,10 @@ Worked example: `samples/gus-mechanic/scripts/build.py` builds Gus's mechanic ou
 (`.dream-loop/concept.png`): canvas cargo trousers with knee panels, a black tee, a charcoal zip hoodie whose hood
 lies pushed down over the jacket's collar, and an open canvas jacket with sleeves ending mid-forearm in turned-up cuffs,
 chest pockets, a name patch, pens and snaps, plus a shop rag. Stages `pants tee hoodie jacket trim hood accessories
-check paint finish` each save a project and can be re-run alone; the whole build takes about 3-4 minutes. Tool
+check paint finish` each save a project and can be re-run alone; the whole build takes about 3-4 minutes.
+`build_v2.py` is the same outfit rebuilt with the agent tools (drape-tested fabrics, `check_pattern` before every first
+simulation, `check_layers` after every layer, fit-driven `alter_pattern`, channel-bunched sleeves, a snapshot
+before/after picture per stage); it writes `Gus-mechanic-v2.*` and works in `.tools/gus-outfit/work5`. Tool
 reference: `docs/MCP.md`.
 
 ## How to work
@@ -99,6 +102,10 @@ body offset just clear of it. Draft by hand only what no template covers.
   waist), `take_in`/`let_out` an edge and its partner with an optional taper. The sewn neighbours (`propagate`) and
   the piece's twins (the other sleeve) follow; draped pieces keep their drape, so simulate and the change settles in
   from where the garment was. Read `advice` for seams that now differ by more than 3 mm.
+- Let out or take in edges whose ends meet other sewn edges at a corner one at a time and read `advice`: on
+  trousers, letting out the outseam came out clean, but letting out the inseam as well slid the knee corner differently
+  on the front and back and left their thigh inseams 22% apart. Placements measured from named points (pockets, knee
+  patches) must be re-read after an alteration (`build_v2.py` refreshes them).
 - Use it instead of moving points by hand when a hem is too high in `compare_fit_by_region` (`hems.lengthenCm`) or a
   band is too wide or tight: it is one undo step and leaves edge numbers and seams as they were.
 - `gather_cloth` puts fullness in on purpose: `gather` (a longer edge sewn to a shorter, ratio 1.2-2.5), `elastic`
@@ -180,7 +187,10 @@ Adding one clears the piece's drape, so add them before draping, or through `mat
 
 What worked: the turned-up cuff above, the sleeve cut to end where the concept's does, a little extra length for
 bunching, then the sleeve's rolls matched from the concept (`match_wrinkles` with `pieceIds` the sleeves) and creases
-set. What did not:
+set. In `build_v2.py`: the sleeve cut 7 cm long, draped, then `gather_cloth` `bunch` between 12 and 28 cm from the
+shoulder, `percent` 45, `channelCm` 2.5 (the band keeps its length and the strips along the underarm seam draw it in,
+so it buckles; without channels the band only gets shorter). Stiff canvas buckles into soft folds rather than the
+concept's chunky rolls; the channel strips read as stretched in `critique_outfit` (they are meant to be). What did not:
 - Shoving a wrist-length sleeve up with `pull_cloth`: it grabs patches, not a whole ring, so the cuff comes out
   scalloped and spiky, and pinned rolls leave spikes. Let go, it slides back to the wrist.
 - A cuff tighter than the forearm so it grips: the tube cannot close.
@@ -188,7 +198,9 @@ set. What did not:
 
 ## Stiffness and shaping folds
 
-- **Choose the fabric by testing it**, not by guessing numbers: `fabric_drape_test` drapes a 30 cm circle over an
+- **Choose the fabric by testing it**, not by guessing numbers. On Gus it showed that the old "stiff canvas" (bend
+  89-93 at 0.85 cm spacing) drapes like jersey (0.34) and that bend 100 reaches only 0.45 at that spacing: the
+  stiffness has to come from set creases. `fabric_drape_test` drapes a 30 cm circle over an
   18 cm pedestal (a virtual Cusick tester; the open project is untouched) and returns the drape coefficient, folds and
   hem drop for up to 8 fabrics at once, with a picture. Real cloth: soft jersey and silk 0.2-0.4, shirting 0.5-0.7,
   denim and canvas 0.7-0.9. Test at the garment's particle spacing (`copyFromPieceId` does this).
