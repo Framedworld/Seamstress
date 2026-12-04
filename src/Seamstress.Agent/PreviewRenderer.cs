@@ -79,20 +79,9 @@ public static class PreviewRenderer
         }
         if (draws.Count == 0)
             throw new InvalidOperationException("There is nothing to render.");
-        if (min.X > max.X)
-        {
-            // No garments yet: frame the body.
-            min = bodyMin;
-            max = bodyMax;
-        }
-        else if (bodyMin.X <= bodyMax.X)
-        {
-            // Frame the clothes with the whole height of the figure, not the outstretched hands.
-            min = new Vector3(min.X, MathF.Min(min.Y, bodyMin.Y), min.Z);
-            max = new Vector3(max.X, MathF.Max(max.Y, bodyMax.Y), max.Z);
-        }
+        (min, max) = PreviewCamera.FrameBounds(min, max, bodyMin, bodyMax);
 
-        const int ss = 2;   // supersampling
+        const int ss = PreviewCamera.Supersample;
         int W = width * ss, H = height * ss;
         var color = new float[W * H * 3];
         var depth = new float[W * H];
@@ -105,35 +94,13 @@ public static class PreviewRenderer
             color[3 * i + 2] = background.Z;
         }
 
-        var target = focus ?? (min + max) / 2;
-        int panelW = W / views.Count;
         var key = Vector3.Normalize(new Vector3(-0.45f, 0.55f, 0.70f));
         var fill = Vector3.Normalize(new Vector3(0.70f, 0.10f, 0.55f));
         for (int v = 0; v < views.Count; v++)
         {
-            float yaw = views[v].YawDegrees * MathF.PI / 180f, pitch = views[v].PitchDegrees * MathF.PI / 180f;
-            float cy = MathF.Cos(yaw), sy = MathF.Sin(yaw), cp = MathF.Cos(pitch), sp = MathF.Sin(pitch);
-            Vector3 Rotate(Vector3 q)
-            {
-                float x = q.X * cy - q.Z * sy, z = q.X * sy + q.Z * cy;
-                return new Vector3(x, q.Y * cp - z * sp, q.Y * sp + z * cp);
-            }
-            // Fit what is framed into the panel: the given span, or the extent of everything as seen from here.
-            float span = spanMetres ?? 0;
-            if (span <= 0)
-            {
-                float halfW = 0, halfH = 0;
-                foreach (var corner in new[] { min, max, new(min.X, min.Y, max.Z), new(min.X, max.Y, min.Z), new(max.X, min.Y, min.Z),
-                             new(min.X, max.Y, max.Z), new(max.X, min.Y, max.Z), new Vector3(max.X, max.Y, min.Z) })
-                {
-                    var r = Rotate(corner - target);
-                    halfW = MathF.Max(halfW, MathF.Abs(r.X));
-                    halfH = MathF.Max(halfH, MathF.Abs(r.Y));
-                }
-                span = MathF.Max(2 * halfH, 2 * halfW * H / panelW) * 1.06f;
-            }
-            float scale = H / span;
-            int x0 = v * panelW, x1 = x0 + panelW - 1;
+            // The framing is shared with SceneProbe (pick_render, labels), so their pixels are this image's pixels.
+            var cam = PreviewCamera.Fit(min, max, focus, spanMetres, views[v], W, H, v, views.Count);
+            int x0 = cam.PanelX0, x1 = x0 + cam.PanelWidth - 1;
 
             foreach (var d in draws)
             {
@@ -141,9 +108,9 @@ public static class PreviewRenderer
                 var normals = new Vector3[d.Positions.Length];
                 for (int i = 0; i < screen.Length; i++)
                 {
-                    var r = Rotate(d.Positions[i] - target);
-                    screen[i] = new Vector3(x0 + panelW * 0.5f + r.X * scale, H * 0.5f - r.Y * scale, r.Z + (d.Body ? 0 : 0.0015f));
-                    normals[i] = Rotate(d.Normals[i]);
+                    var s = cam.ToSuper(d.Positions[i]);
+                    screen[i] = new Vector3(s.X, s.Y, s.Z + (d.Body ? 0 : 0.0015f));
+                    normals[i] = cam.Rotate(d.Normals[i]);
                 }
                 var tris = d.Triangles;
                 for (int t = 0; t + 2 < tris.Length; t += 3)

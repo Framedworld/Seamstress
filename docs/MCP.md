@@ -249,3 +249,60 @@ Before showing a result, check it yourself:
   it is.
 - **A layer shows through the one over it.** The inner garment is larger than the outer one where they overlap, or
   the outer garment's `bodyOffsetMm` is too small for the folds underneath.
+
+## Pointing at a render
+
+- **`pick_render`** says what is under pixels of a `render_preview` image. Give it the same camera arguments
+  (`views` or `yaw`/`pitch`, `width`, `height`, `focus`, `spanCm`, `focusPieceId`, `showAvatar`) and `points`
+  (`[[x, y], ...]` in pixels, 0,0 top left, up to 2000). For each point it returns `hit` (`garment`, `body`, `nothing`,
+  `outside`), the `view` of the panel it falls in, and for cloth the garment, the piece, `patternCm` (the place on the
+  piece's own pattern: what `pull_cloth`, `add_patch` and `locate_on_piece` take), `nearestEdge` (`index`, `name`,
+  `distanceCm` on the pattern) and `position` (3D, metres). The pixels are the render's own: both use one camera
+  (`PreviewCamera`), and a pixel is looked up at its centre. A pixel on the outline that the render blends with the
+  backdrop, or the darker line render_preview draws along a cut edge seen edge-on, may come back as `nothing`. With
+  `pngPath` it also writes the render with the points marked. Changes nothing.
+- **`render_preview` with `labels: true`** writes each visible piece's name on the piece (where most of it shows, in
+  each view) and draws the seams along their edges in the colours the 2D view gives them (`PatternEditor.SeamColor`):
+  solid for closed seams, and an open seam also gets dashed threads across its gap. Lines hidden behind the body or
+  other cloth are left out. The result gains `labels`: `pieces` (name, view, the pixel the name is centred on) and
+  `seams` (colour, the two pieces and edges, `open`, `gapCm`). Without `labels` the image and the result are as before.
+
+## Fit against a concept, region by region
+
+- **`compare_fit_by_region`** (`referencePath`; `view` or `yaw`/`pitch` as the reference shows; `showAvatar`, default
+  true; `bands`, default 20; `toleranceCm`, default 2; `height`, default 800; `outputPath`, default `*_fit.png`)
+  cuts the figure out of the reference (its alpha if it has one, otherwise the background grown in from the border, as
+  `compare_to_reference`; `segmentation` says which and how sure) and compares its silhouette with the outfit's from
+  the same view, in height bands from the top of the figure (0%) to the feet (100%). Both figures are scaled to the
+  same height, the render's as measured with its camera (`figureHeightCm`; `avatarHeightCm` for comparison), so the
+  centimetres are the avatar's. Per band: `reference` and `render` give `leftCm`/`rightCm` (how far the figure reaches
+  from its centre line on each side of the image) and `widthCm`; `renderMinusReferenceCm` is positive where the render
+  reaches further out (too wide); `renderEdgePieces` names the piece making the render's edge. `sides` says which of
+  the avatar's sides is on each side of the image (front and back views). `hints` merge neighbouring bands into
+  sentences, largest first ("Image left (avatar's right) at 35-45% height (waist_hips): render 3.1 cm too wide (reaches
+  further out than the reference), piece Sleeve."). `hems` give each garment's lowest edge (`hemAtPercent`,
+  `hemAboveFeetCm`) against the nearest edge running across the reference's figure (`referenceEdgesAcrossPercent`:
+  hems, belts, cuffs, boot tops): `lengthenCm` above 0 means the reference's edge is lower. The overlay shows the
+  reference dimmed, its outline in red and the render's in cyan (scaled and centred the same), the bands that differ
+  marked in yellow with their centimetres, render hems dashed cyan and the reference's edges as orange ticks. A
+  reference in another pose, cropped, or on a busy background throws the numbers off: look at the overlay first.
+  Changes nothing.
+
+## Painting from a picture
+
+- **`project_texture`** (`referencePath`; `view` or `yaw`/`pitch`; `garmentIds`, `pieceIds`; `pxPerCm`, default 4;
+  `maxSize`, default 2048; `blend`, default 1; `unseen`: `mean` or `keep`; `align`: `figure` or `camera`; `height`,
+  default 1000; `outputDir`, default `<picture>_textures` next to it) projects a picture onto the draped garments from
+  the view it shows and bakes one texture per piece. Every texel of a piece is followed to its point on the drape, seen
+  from that camera, and checked against what render_preview would show there (the same piece, at the same place of its
+  pattern: not behind the body, another piece or a fold of itself); in sight it takes the picture's colour (mixed with
+  what the piece shows now by `blend`), out of sight the piece's mean seen colour (`unseen: mean`) or what the piece
+  shows now (`unseen: keep`, which keeps its old colour or texture). `align: figure` lines the picture's figure up with
+  the render's row by row (as `match_wrinkles`), for concept art in any framing; `align: camera` takes the picture as
+  framed exactly like render_preview frames that view at the picture's aspect (a render painted over). Each textured
+  piece gets a material of its own, white with the texture fitted to the piece (`repeat: 0`), so the paint follows the
+  pattern when the cloth moves; projecting again onto the same `outputDir` updates those materials in place. The
+  result lists each piece's `texturePath`, `size`, `seenShare` (the part of the piece the picture showed) and
+  `materialId`, and `notSeen` the pieces out of sight. The picture's own light and shade are baked in and the renderer
+  lights the cloth on top, so flat-lit art works best. For the back, project a back view onto the same pieces with
+  `unseen: keep`. Drape first: the texture follows the drape at the time.

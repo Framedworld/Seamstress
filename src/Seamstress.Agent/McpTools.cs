@@ -354,6 +354,9 @@ public sealed partial class McpToolRegistry
         CritiqueTools.CompareDefinition(),
         CritiqueTools.TuckDefinition(),
         WrinkleTools.Definition(),
+        PickTools.Definition(),
+        FitTools.Definition(),
+        ProjectTools.Definition(),
         Tool("render_preview", "Render a shaded, textured PNG of the draped outfit without the desktop app (and/or a 2D pattern SVG). Any camera: named views side by side, or yaw/pitch; frame the whole figure, a point, or one piece for a close look.", new JsonObject
         {
             ["type"] = "object",
@@ -370,6 +373,7 @@ public sealed partial class McpToolRegistry
                 ["focus"] = NumArrayProp("Frame this point [x, y, z] in metres instead of the whole figure (with spanCm)."),
                 ["spanCm"] = Prop("number", "Height of the framed area in cm (default: fit everything, or the focused piece)."),
                 ["showAvatar"] = Prop("boolean", "Draw the body (default true)."),
+                ["labels"] = Prop("boolean", "Write each visible piece's name on it and draw the seams in the 2D view's seam colours (open seams with threads across the gap); the result lists them (default false)."),
             },
         }),
         Tool("export_garment", "Export the garment to .glb, .gltf, .obj, .fbx, or .svg (2D sewing pattern). With rigged, garments are bound to a rigged avatar's skeleton with skin weights, ready to animate in a game engine.", Props(
@@ -477,6 +481,9 @@ public sealed partial class McpToolRegistry
             "compare_to_reference" => CritiqueTools.CompareToReference(_session, args),
             "tuck_layers" => CritiqueTools.TuckLayers(_session, args),
             "match_wrinkles" => WrinkleTools.Match(_session, args),
+            "pick_render" => PickTools.Pick(_session, args),
+            "compare_fit_by_region" => FitTools.Compare(_session, args),
+            "project_texture" => ProjectTools.Project(_session, args),
             "export_garment" => ExportGarment(args),
             "import_mesh_as_pattern" => ImportMeshAsPattern(args),
             "list_body_profiles" => ListBodyProfiles(),
@@ -1744,6 +1751,7 @@ public sealed partial class McpToolRegistry
         string? svg = OptString(args, "svgPath");
         if (png == null && svg == null)
             throw new ArgumentException("Provide at least one of pngPath or svgPath.");
+        object? labelled = null;
         if (png != null)
         {
             var views = new List<PreviewView>();
@@ -1771,9 +1779,13 @@ public sealed partial class McpToolRegistry
             }
             _session.RenderDrapePreviewPng(png, OptInt(args, "width", 960), OptInt(args, "height", 480), views, focus, span,
                 OptBool(args, "showAvatar", true));
+            if (OptBool(args, "labels", false))
+                labelled = RenderLabels.Annotate(_session, png, PreviewArgs.Read(_session, args));
         }
         if (svg != null)
             SvgPatternExporter.Export(_session.Doc, svg);
+        if (labelled != null)
+            return new { ok = true, pngPath = Path.GetFullPath(png!), svgPath = svg != null ? Path.GetFullPath(svg) : null, labels = labelled };
         return new
         {
             ok = true,
