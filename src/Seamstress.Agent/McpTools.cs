@@ -430,7 +430,10 @@ public sealed partial class McpToolRegistry
             ("allGarments", "boolean", "Simulate all visible garments simultaneously instead of layer-by-layer (default false)."),
             ("selfCollision", "boolean", "Enable cloth self-collision during this pose step (default false)."),
             ("useGpu", "boolean", "Use CUDA GPU acceleration (default true).")), "targetObjPath"),
-        PlayAnimationTool()
+        PlayAnimationTool(),
+        AlterTools.Definition(),
+        GatherTools.Definition(),
+        DrapeTestTools.Definition()
     )));
 
     public object Dispatch(string name, JsonElement args)
@@ -501,6 +504,9 @@ public sealed partial class McpToolRegistry
             _ when IsFoldTool(name) => DispatchFolds(name, args),
             _ when IsCollisionTool(name) => DispatchCollisionForms(name, args),
             "play_animation" => PlayAnimation(args),
+            "alter_pattern" => AlterTools.Run(_session, args),
+            "gather_cloth" => GatherTools.Run(this, _session, args),
+            "fabric_drape_test" => DrapeTestTools.Run(_session, args),
             _ => throw new ArgumentException($"Unknown tool '{name}'."),
         };
     }
