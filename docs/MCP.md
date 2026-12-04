@@ -60,18 +60,18 @@ step named `Agent: <tool>`.
 
 | Task | Tools |
 |---|---|
-| Project | `new_project`, `open_project`, `save_project`, `get_project_summary`, `export_garment` (.glb .gltf .obj .fbx .svg), `live_link` (work in the open window or headless) |
+| Project | `new_project`, `open_project`, `save_project`, `get_project_summary`, `export_garment` (.glb .gltf .obj .fbx .svg), `live_link` (work in the open window or headless), `snapshot` (save, restore, compare named copies) |
 | Body | `load_avatar`, `get_avatar_landmarks`, `list_body_profiles`, `save_body_profile`, `load_body_profile`, `step_pose`, `play_animation`, `refit_garment_to_body`, `inspect_metahuman_dna` |
 | Garments | `create_garment`, `set_garment` (name, layer, body offset, mesh density, thickness, visibility, `frozen`, `deactivated`, `inflation`), `add_template_garment` (fitted tee, trousers, jacket and hoodie cut to the body; trousers take `outseamBackCm` and `hemGirthCm`) |
-| Pieces | `add_piece`, `add_rectangle_piece`, `mirror_piece`, `cut_piece`, `inset_band`, `delete_piece`, `arrange_piece_3d`, `layout_pattern`, `import_mesh_as_pattern` |
+| Pieces | `add_piece`, `add_rectangle_piece`, `mirror_piece`, `cut_piece`, `inset_band`, `delete_piece`, `arrange_piece_3d`, `layout_pattern`, `import_mesh_as_pattern`, `alter_pattern` (lengthen, widen, slash and spread, take in; seams stay equal), `gather_cloth` (gathers, elastic, bunching) |
 | Shaping inside a piece | `add_internal_line` (a line the mesh follows; with `foldAngle` a fold line: crease, cuff, lapel roll), `set_fold_line`, `delete_internal_line`, `add_dart` (`atCm`, `widthCm`, `lengthCm` or the point), `add_pleats` (knife pleats along an edge: `count`, `depthCm`, `fromCm`, `toCm`, `stitchDownCm`) |
 | Sewing | `sew_edges`, `sew_named`, `auto_sew`, `sew_surface_stitch`, `reverse_seam`, `delete_seam` |
 | Blocks | `add_patch` (patch, pocket, flap; on a piece or centred on a seam), `add_tube` (sleeve, cuff, leg), `add_collar` (stand, gathered cowl, or with `rollCm` a padded roll such as a pushed-down hood), `add_hood` (laid down the back, or with `up` worn on the head), `add_hardware` (snap, button, rivet, bar, buckle, pen, handle, wrench, custom) |
-| Fabric and look | `set_fabric`, `set_material`, `pin_piece`, `set_creases` |
+| Fabric and look | `set_fabric`, `set_material`, `pin_piece`, `set_creases`, `fabric_drape_test` (virtual drape tester), `project_texture` (paint a concept onto the pieces) |
 | Collision forms | `add_collision_form` (sphere, capsule or box; `fitToGarment`, or `around: "head"` for holding a hood up), `set_collision_form` (move, turn, resize, `collides`, `visible`, friction, `garmentId`), `delete_collision_form`; `get_project_summary` lists them |
 | Simulation | `simulate`, `set_quality` (draft or final), `pull_cloth` (with `withGarments`, other garments move with it and collide; with `drag`, led like the app's Pinch tool through `viaCm` waypoints), `match_wrinkles` (the wrinkles of a reference picture laid in as fold lines), `reset_drape`, `inspect_fit`, `fit_map` (stretch, pressure and distance to the body, with the worst places), `ease_pattern` (let the pattern out where it is stretched across, row by row; reports first, `apply` changes it), `locate_on_piece` |
-| Looking | `render_preview` (shaded and textured PNG from any angle, framed on the figure, a point or one piece; 2D pattern SVG) |
-| Checking | `critique_outfit` (ranked list of concrete problems, each with a place and a suggested fix), `compare_to_reference` (render with a reference picture's camera, side by side, with silhouette and colour scores), `tuck_layers` (put inner layers showing through, or hems over the layer worn over them, back under it without simulating) |
+| Looking | `render_preview` (shaded and textured PNG from any angle, framed on the figure, a point or one piece; 2D pattern SVG; with `labels`, piece names and seams drawn on), `pick_render` (what piece and pattern place is under a pixel) |
+| Checking | `critique_outfit` (ranked list of concrete problems, each with a place and a suggested fix), `compare_to_reference` (render with a reference picture's camera, side by side, with silhouette and colour scores), `tuck_layers` (put inner layers showing through, or hems over the layer worn over them, back under it without simulating), `check_pattern` (before simulating), `check_layers` (every show-through), `compare_fit_by_region` (cm too wide or narrow per height band, hems) |
 
 Edges can be given by number or by name everywhere. A back piece is turned round, so its own pattern x runs the other
 way (pattern x = -body x) when you refer to points on it, for example in `add_patch`.
