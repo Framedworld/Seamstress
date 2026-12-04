@@ -391,6 +391,7 @@ public static class Program
                         + "Automation:\n"
                         + "  --screenshot <png>  capture the window after 5 seconds, then quit (exit code 0 once the file is written)\n"
                         + "  --view <names>      what to capture or open: garment, front, side, back, threequarter, closeup, prefs, export...\n"
+                        + "                      (livesim and uiperf time the live simulation and the interface, on standard error)\n"
                         + "  --camera yaw,pitch,distance,targetX,targetY,targetZ\n"
                         + "                      where the 3D camera starts, in degrees and metres (yaw 0 front, 90 side, 180 back)\n"
                         + "  --size <W>x<H>      window size\n"

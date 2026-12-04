@@ -76,6 +76,13 @@ public partial class AppController
         _benchSyncMs += ms;
     }
 
+    /// <summary>A line from an automated measurement ("--view uiperf"), to the log and standard error.</summary>
+    public void AutomationLog(string line)
+    {
+        AppLog.Write(line);
+        Console.Error.WriteLine(line);
+    }
+
     /// <summary>Writes what was measured to the log and standard error.</summary>
     public void BenchmarkReport()
     {

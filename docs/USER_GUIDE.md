@@ -42,8 +42,9 @@ stage before drawing your own.
 ### 1. Add a garment
 
 Choose **Garment ▸ Add T-Shirt**. Four pattern pieces appear in the 2D view on the right, already sewn
-together. In the 3D view on the left the same pieces stand flat around the avatar. The red lines between them are
-the sewing threads: each one joins two points that will be stitched together.
+together. In the 3D view on the left the same pieces stand flat around the avatar. The coloured lines between them
+are the sewing threads: each sewn edge is outlined in its seam's colour from the 2D view, and each thread joins two
+points that will be stitched together.
 
 ![A T-shirt just added: flat pieces around the avatar, joined by red threads](images/step-arranged.png)
 
@@ -520,8 +521,9 @@ Selecting a seam shows it in Properties:
 - **Reverse Direction** swaps which ends meet, which fixes a twisted seam.
 - **Delete Seam** removes it (so does the **Delete** key).
 
-In the 3D view, seams that are not yet closed appear as red threads between the pieces. They disappear as
-simulation pulls each stitch shut.
+In the 3D view, seams that are not yet closed show the same way, in the same colour as in the 2D view: both sewn
+edges outlined, and threads across the gap every few centimetres from each point to the point it is sewn to. A
+seam's threads disappear once simulation pulls it shut. **View ▸ 3D: Show Sewing Threads** turns them on and off.
 
 **Surface stitches** sew an edge of one piece onto a line *inside* another piece instead of onto an edge: a
 patch pocket, a flap, a knee pad, a belt loop. They are made through the MCP server or by editing the project

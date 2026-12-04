@@ -1707,6 +1707,12 @@ public sealed partial class PatternEditor
 
     private static readonly string[] SeamColors = { "#FF5A5F", "#2EC4B6", "#FFB400", "#8E7CFF", "#5BC0EB", "#F15BB5", "#9BC53D", "#FF8C42" };
 
+    /// <summary>
+    /// The colour a seam is drawn in, by its place among all the seams of the document (garment by garment, in
+    /// order). The 2D pattern and the 3D view's sewing threads use the same one, so a seam can be found in both.
+    /// </summary>
+    public static string SeamColor(int ordinal) => SeamColors[((ordinal % SeamColors.Length) + SeamColors.Length) % SeamColors.Length];
+
     private static void AppendPoints(StringBuilder sb, IEnumerable<Vector2> points)
     {
         var inv = CultureInfo.InvariantCulture;
@@ -1887,7 +1893,7 @@ public sealed partial class PatternEditor
             {
                 foreach (var seam in garment.Seams)
                 {
-                    string color = SeamColors[colorIndex++ % SeamColors.Length];
+                    string color = SeamColor(colorIndex++);
                     var a = garment.FindPiece(seam.A.PieceId);
                     var b = garment.FindPiece(seam.B.PieceId);
                     if (a == null || b == null || seam.A.Edge >= a.EdgeCount || seam.B.Edge >= b.EdgeCount)

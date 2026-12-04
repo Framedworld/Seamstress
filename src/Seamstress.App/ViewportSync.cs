@@ -71,7 +71,10 @@ internal sealed class ViewportSync : IDisposable
 
     /// <summary>A garment's shape as last shown, kept while its mesh, drapes and arrangement stay the same.</summary>
     private sealed record GarmentShape(GarmentMesh Mesh, int Hash, object?[] Drapes, Vector3[][] Positions, Vector3[][] Normals,
-        List<Vector3> SeamLines);
+        List<ThreadSegment> Threads);
+
+    // The sewing threads as last written: rewritten only when they change (a seam sewn, a piece moved, cloth simulated).
+    private List<ThreadSegment> _threads = new();
 
     private readonly Dictionary<string, GarmentShape> _shapes = new();
 
@@ -90,8 +93,6 @@ internal sealed class ViewportSync : IDisposable
         _textures[path] = (now, urls);
         return urls;
     }
-    private readonly Queue<string> _stitchFiles = new();
-    private string _stitchUrl = "";
 
     public ViewportSync()
     {
@@ -295,7 +296,8 @@ internal sealed class ViewportSync : IDisposable
         sb.Append("{\"models\":[");
         bool first = true, anyChanged = false;
         var seen = new HashSet<string>();
-        var seamLines = new List<Vector3>();
+        var threads = new List<ThreadSegment>();
+        int seamOrdinal = 0;
         var wireLines = ShowWire ? new List<Vector3>() : null;
         var pins = new List<Vector3>();
         var pinSelection = new List<Vector3>();
@@ -306,6 +308,9 @@ internal sealed class ViewportSync : IDisposable
 
         foreach (var garment in doc.Garments)
         {
+            // Seams are coloured by their place among all of the document's seams, as in the 2D pattern.
+            int firstSeam = seamOrdinal;
+            seamOrdinal += garment.Seams.Count;
             if (!garment.Visible || garment.Pieces.Count == 0)
                 continue;
             var mesh = workspace.MeshFor(garment);
@@ -316,6 +321,7 @@ internal sealed class ViewportSync : IDisposable
             var drapes = new object?[mesh.Pieces.Count];
             var shape = new HashCode();
             shape.Add(garment.ShownThicknessMm);
+            shape.Add(firstSeam);
             for (int i = 0; i < mesh.Pieces.Count; i++)
             {
                 var piece = garment.FindPiece(mesh.Pieces[i].PieceId)!;
@@ -331,7 +337,7 @@ internal sealed class ViewportSync : IDisposable
             if (_shapes.TryGetValue(garment.Id, out var known) && ReferenceEquals(known.Mesh, mesh) && known.Hash == shapeHash
                 && known.Drapes.Length == drapes.Length && known.Drapes.Zip(drapes).All(d => ReferenceEquals(d.First, d.Second)))
             {
-                seamLines.AddRange(known.SeamLines);
+                threads.AddRange(known.Threads);
                 if (shownPositions != null)
                 {
                     for (int i = 0; i < mesh.Pieces.Count; i++)
@@ -342,7 +348,7 @@ internal sealed class ViewportSync : IDisposable
             }
             var positions = new Vector3[mesh.Pieces.Count][];
             var normals = new Vector3[mesh.Pieces.Count][];
-            var garmentSeams = new List<Vector3>();
+            var garmentThreads = new List<ThreadSegment>();
             for (int i = 0; i < mesh.Pieces.Count; i++)
             {
                 var piece = garment.FindPiece(mesh.Pieces[i].PieceId)!;
@@ -351,13 +357,12 @@ internal sealed class ViewportSync : IDisposable
                 if (shownPositions != null)
                     shownPositions[piece.Id] = positions[i];
             }
-            // Shade across closed seams as one surface; draw a thread for stitches that are still apart.
+            // Shade across closed seams as one surface.
             foreach (var stitch in mesh.Stitches)
             {
                 var a = positions[stitch.PieceA][stitch.VertexA];
                 var b = positions[stitch.PieceB][stitch.VertexB];
-                float distance = Vector3.Distance(a, b);
-                if (distance < 0.004f)
+                if (Vector3.Distance(a, b) < SewingThreads.ClosedDistance)
                 {
                     var na = normals[stitch.PieceA][stitch.VertexA];
                     var nb = normals[stitch.PieceB][stitch.VertexB];
@@ -368,25 +373,12 @@ internal sealed class ViewportSync : IDisposable
                         normals[stitch.PieceB][stitch.VertexB] = sum;
                     }
                 }
-                else
-                {
-                    var pa = garment.FindPiece(mesh.Pieces[stitch.PieceA].PieceId)!;
-                    var pb = garment.FindPiece(mesh.Pieces[stitch.PieceB].PieceId)!;
-                    if (Workspace.IsEffectivelyVisible(garment, pa) && Workspace.IsEffectivelyVisible(garment, pb))
-                    {
-                        var na = normals[stitch.PieceA][stitch.VertexA];
-                        var nb = normals[stitch.PieceB][stitch.VertexB];
-                        float ha = garment.ShownThicknessMm * 0.0005f + 0.001f;
-                        float hb = garment.ShownThicknessMm * 0.0005f + 0.001f;
-                        garmentSeams.Add(a + na * ha);
-                        garmentSeams.Add(b + nb * hb);
-                        garmentSeams.Add(a - na * ha);
-                        garmentSeams.Add(b - nb * hb);
-                    }
-                }
             }
-            seamLines.AddRange(garmentSeams);
-            _shapes[garment.Id] = new GarmentShape(mesh, shapeHash, drapes, positions, normals, garmentSeams);
+            // Seams that are still apart: their edges outlined and threads across the gap, in the 2D view's colours.
+            SewingThreads.AddGarment(garment, mesh, positions, firstSeam, p => Workspace.IsEffectivelyVisible(garment, p),
+                garment.ShownThicknessMm, garmentThreads);
+            threads.AddRange(garmentThreads);
+            _shapes[garment.Id] = new GarmentShape(mesh, shapeHash, drapes, positions, normals, garmentThreads);
             PieceModels(positions, normals);
 
             void PieceModels(Vector3[][] positions, Vector3[][] normals)
@@ -518,12 +510,23 @@ internal sealed class ViewportSync : IDisposable
             anyChanged = true;
         }
 
-        if (anyChanged || (_seamUrl.Length == 0) != (seamLines.Count == 0))
-            _seamUrl = PutLines("seams", _seamFiles, seamLines);
-
-        var stitchLines = shownPositions == null ? new List<Vector3>() : SurfaceStitchThreads(workspace, shownPositions);
-        if (anyChanged || (_stitchUrl.Length == 0) != (stitchLines.Count == 0))
-            _stitchUrl = PutLines("stitches", _stitchFiles, stitchLines);
+        if (shownPositions != null)
+            SurfaceStitchThreads(workspace, shownPositions, threads);
+        // Compared by content, not by whether a piece's mesh was rewritten: sewing two pieces changes no piece.
+        if (!threads.SequenceEqual(_threads))
+        {
+            _threads = threads;
+            if (threads.Count == 0)
+            {
+                _live.Remove("seams");
+                _seamUrl = "";
+            }
+            else
+            {
+                var tubes = SewingThreads.Tubes(threads);
+                _seamUrl = PutTriangles("seams", _seamFiles, tubes.Positions, tubes.Normals, null, tubes.Triangles, tubes.Colours);
+            }
+        }
 
         if (wireLines == null || wireLines.Count == 0)
             _wireUrl = PutLines("wire", _wireFiles, new List<Vector3>());
@@ -534,7 +537,6 @@ internal sealed class ViewportSync : IDisposable
         WriteMarkers("pin_selection", pinSelection, _pinSelectionFiles, ref _pinSelectionHash, ref _pinSelectionUrl);
 
         sb.Append("],\"seams\":\"").Append(_seamUrl).Append('"');
-        sb.Append(",\"stitches\":\"").Append(_stitchUrl).Append('"');
         sb.Append(",\"wire\":\"").Append(_wireUrl).Append('"');
         sb.Append(",\"pins\":\"").Append(_pinUrl).Append('"');
         sb.Append(",\"pinSelection\":\"").Append(_pinSelectionUrl).Append('"');
@@ -571,10 +573,9 @@ internal sealed class ViewportSync : IDisposable
     /// the place on the host piece it is sewn to. A stitch that is closed (the patch lies on its host, a cloth's
     /// thickness away) draws nothing, like a closed seam.
     /// </summary>
-    private List<Vector3> SurfaceStitchThreads(Workspace workspace, Dictionary<string, Vector3[]> shownPositions)
+    private void SurfaceStitchThreads(Workspace workspace, Dictionary<string, Vector3[]> shownPositions, List<ThreadSegment> lines)
     {
         var doc = workspace.Document;
-        var lines = new List<Vector3>();
         var seen = new HashSet<string>();
         foreach (var garment in doc.Garments)
         {
@@ -622,25 +623,34 @@ internal sealed class ViewportSync : IDisposable
                 float sourceThickness = garment.EffectiveThicknessMm(source), hostThickness = hostGarment.EffectiveThicknessMm(host);
                 float rest = MathF.Max(0.5f * (sourceThickness + hostThickness) + 1.8f,
                     (garment.BodyOffset + sourceThickness) - (hostGarment.BodyOffset + hostThickness)) * 0.001f;
-                for (int i = 0; i < chain.Length; i++)
+                // Open where any of its points is still away from the line it is sewn to.
+                bool open = false;
+                for (int i = 0; i < chain.Length && !open; i++)
+                    open = StitchEnds(i) is var (start, end) && Vector3.Distance(start, end) > rest + SewingThreads.ClosedDistance;
+                if (!open)
+                    continue;
+                SewingThreads.AddPolyline(from, chain, SurfaceStitchColour, SewingThreads.EdgeRadius, lines);
+                foreach (int i in SewingThreads.Spaced(sourceMesh.Points, chain))
+                {
+                    if (StitchEnds(i) is var (start, end) && Vector3.Distance(start, end) > rest + SewingThreads.ClosedDistance)
+                        lines.Add(new ThreadSegment(start, end, SurfaceStitchColour, SewingThreads.ThreadRadius));
+                }
+
+                (Vector3, Vector3)? StitchEnds(int i)
                 {
                     var (a, b, c, wa, wb, wc) = anchors.Anchors[i];
                     if (chain[i] >= from.Length || a >= onto.Length || b >= onto.Length || c >= onto.Length)
-                        continue;
-                    var start = from[chain[i]];
-                    var end = onto[a] * wa + onto[b] * wb + onto[c] * wc;
-                    if (Vector3.Distance(start, end) > rest + 0.004f)
-                    {
-                        lines.Add(start);
-                        lines.Add(end);
-                    }
+                        return null;
+                    return (from[chain[i]], onto[a] * wa + onto[b] * wb + onto[c] * wc);
                 }
             }
         }
         foreach (string id in _stitchAnchors.Keys.Where(id => !seen.Contains(id)).ToList())
             _stitchAnchors.Remove(id);
-        return lines;
     }
+
+    /// <summary>Surface stitches are amber, as the 2D view draws them.</summary>
+    private static readonly Vector4 SurfaceStitchColour = SewingThreads.ParseColour("#F59E0B");
 
     /// <summary>The triangle of a piece's mesh that holds a point of its pattern (or lies nearest to it), with the point's weights in it.</summary>
     private static (int A, int B, int C, float Wa, float Wb, float Wc) Locate(PieceMesh mesh, Vector2 point)

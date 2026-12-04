@@ -234,7 +234,10 @@ Item {
             return Qt.rgba(c.r, c.g, c.b, alpha)
         }
 
+        // How long the last paint took (ms), for "--view uiperf".
+        property real paintMs: 0
         onPaint: {
+            const paintStarted = Date.now()
             const ctx = getContext("2d")
             const s = root.scene
             ctx.reset()
@@ -588,8 +591,11 @@ Item {
                 ctx.textAlign = "left"
                 ctx.fillText(root.tr("1 square = %1").arg(level[1]), x + len + 8, y + 4)
             }
+            paintMs = Date.now() - paintStarted
         }
     }
+    readonly property alias paintMs: canvas.paintMs
+    function repaintNow() { canvas.requestPaint() }
 
     // The selection box while it is dragged: drawn on its own, so moving it does not redraw the pattern.
     property var marquee: null

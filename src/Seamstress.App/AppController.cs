@@ -98,6 +98,16 @@ public partial class AppController : INotifyPropertyChanged
         _refreshQueued = true;
         try
         {
+            if (_workspace.IsMovingIn3D)
+            {
+                // A step of a drag with the 3D handles moves pieces and nothing else: the 2D pattern, the layer list
+                // and the menus stay as they are until the drag ends (which refreshes everything), so only the 3D
+                // view and the properties (the placement) are read again. Rebuilding all of it at every step made
+                // dragging in a large outfit stutter.
+                ViewportRevision++;
+                SelectionRevision++;
+                return;
+            }
             SceneRevision++;
             LayersRevision++;
             SelectionRevision++;

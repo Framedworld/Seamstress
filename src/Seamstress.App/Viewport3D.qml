@@ -45,8 +45,6 @@ Item {
     property bool showNormals: false
     property string avatarSource: ""
     property string threadSource: ""
-    // Threads of surface stitches (a patch edge sewn onto a line inside another piece) that are not closed yet.
-    property string stitchSource: ""
     property string pinSource: ""
     property string pinSelectionSource: ""
     // The fit map the cloth is coloured by ("off", "stretch", "pressure", "distance") and its range, from the same update as the meshes.
@@ -86,11 +84,18 @@ Item {
     ListModel { id: pieceModel }
     ListModel { id: colliderModel }
 
+    // "--view uiperf": how long picking what is under the middle of the view takes, as a click does (ms each).
+    function benchPick(times) {
+        const t = Date.now()
+        for (let i = 0; i < times; i++)
+            view.pick(view.width / 2, view.height / 2)
+        return (Date.now() - t) / times
+    }
+
     function refresh() {
         const data = JSON.parse(App.viewportModels())
         avatarSource = data.avatar
         threadSource = data.seams
-        stitchSource = data.stitches || ""
         wireSource = data.wire
         pinSource = data.pins
         pinSelectionSource = data.pinSelection
@@ -615,19 +620,16 @@ Item {
             materials: PrincipledMaterial { baseColor: "#14161a"; lighting: PrincipledMaterial.NoLighting }
         }
 
-        // Threads between stitched edges that have not been pulled together yet.
+        // Sewing threads of seams that have not been pulled together yet, in each seam's colour from the 2D view: the
+        // sewn edges outlined and threads across the gap. Surface stitches (patch pockets, flaps) are amber.
         MeshModel {
             visible: root.showThreads && root.threadSource !== ""
             mesh: root.threadSource
-            materials: PrincipledMaterial { baseColor: "#ff5a5f"; lighting: PrincipledMaterial.NoLighting }
-        }
-
-        // The same for surface stitches (patch pockets, flaps, belt loops): from the patch's edge to the line on the
-        // host piece it is sewn onto, in the amber the 2D view draws them with.
-        MeshModel {
-            visible: root.showThreads && root.stitchSource !== ""
-            mesh: root.stitchSource
-            materials: PrincipledMaterial { baseColor: "#f59e0b"; lighting: PrincipledMaterial.NoLighting }
+            materials: PrincipledMaterial {
+                baseColor: "white"
+                vertexColorsEnabled: true
+                lighting: PrincipledMaterial.NoLighting
+            }
         }
 
         // Pinned vertices stay where they are; the brush selection is a brighter, temporary highlight.

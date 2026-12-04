@@ -181,7 +181,7 @@ public static class Mesher
         {
             var counts = new int[pieces[i].EdgeCount];
             Array.Copy(segments, edgeOffset[i], counts, 0, counts.Length);
-            meshes.Add(BuildPiece(pieces[i], counts, Distance(pieces[i]), garment.Topology));
+            meshes.Add(CachedPiece(pieces[i], counts, Distance(pieces[i]), garment.Topology));
         }
 
         var stitches = new List<Stitch>();
@@ -209,6 +209,69 @@ public static class Mesher
         }
 
         return new GarmentMesh { Garment = garment, Pieces = meshes, Stitches = stitches };
+    }
+
+    // The meshes last built for each piece, by what they were built from. Meshing a large piece takes tens of
+    // milliseconds, and editing one piece of a garment (dragging a point) re-meshed every piece of it each time: now only
+    // the pieces whose shape, lines or edge divisions changed are meshed again. Kept per piece object, so a piece that
+    // is deleted (or replaced by undo) takes its meshes with it; a few per piece cover Draft and Final.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PatternPiece, List<(int Key, PieceMesh Mesh)>> PieceCache = new();
+    private const int MeshesKeptPerPiece = 3;
+
+    private static PieceMesh CachedPiece(PatternPiece piece, int[] edgeSegments, float particleDistance, MeshTopology topology)
+    {
+        int key = PieceKey(piece, edgeSegments, particleDistance, topology);
+        var kept = PieceCache.GetValue(piece, _ => new List<(int, PieceMesh)>());
+        lock (kept)
+        {
+            int at = kept.FindIndex(k => k.Key == key);
+            if (at >= 0)
+            {
+                var hit = kept[at];
+                kept.RemoveAt(at);
+                kept.Add(hit);
+                return hit.Mesh;
+            }
+        }
+        var mesh = BuildPiece(piece, edgeSegments, particleDistance, topology);
+        lock (kept)
+        {
+            kept.Add((key, mesh));
+            if (kept.Count > MeshesKeptPerPiece)
+                kept.RemoveAt(0);
+        }
+        return mesh;
+    }
+
+    /// <summary>Everything a piece's mesh is built from (as <see cref="Editing.Workspace"/>'s mesh key counts it).</summary>
+    private static int PieceKey(PatternPiece piece, int[] edgeSegments, float particleDistance, MeshTopology topology)
+    {
+        var hash = new HashCode();
+        hash.Add(piece.Id);
+        hash.Add(particleDistance);
+        hash.Add(topology);
+        foreach (int n in edgeSegments)
+            hash.Add(n);
+        foreach (var (loop, _) in piece.Loops())
+            hash.Add(loop.Count);
+        foreach (var point in piece.AllPoints())
+        {
+            hash.Add(point.Position);
+            hash.Add(point.Curve);
+        }
+        hash.Add(piece.InternalLines.Count);
+        foreach (var line in piece.InternalLines)
+        {
+            hash.Add(line.TackLineId);
+            hash.Add(line.TackLength);
+            hash.Add(line.Points.Count);
+            foreach (var point in line.Points)
+            {
+                hash.Add(point.Position);
+                hash.Add(point.Curve);
+            }
+        }
+        return hash.ToHashCode();
     }
 
     /// <summary>Triangulates one piece with the given number of segments on each outline and hole edge.</summary>

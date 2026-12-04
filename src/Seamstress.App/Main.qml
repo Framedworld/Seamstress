@@ -50,9 +50,93 @@ ApplicationWindow {
     // Interface texts in the language chosen in Preferences; reading the revision redoes the binding when it changes.
     function tr(text) { App.languageRevision; return App.tr(text) }
 
+    // "--view uiperf": what clicking from piece to piece costs, part by part (C# work plus the JSON parse in QML),
+    // written to standard error and the log.
+    function uiPerf() {
+        const layers = JSON.parse(App.layers())
+        const ids = layers.filter(r => r.kind === "piece" || r.kind === "garment").map(r => r.id).slice(0, 12)
+        const parts = { select: 0, scene: 0, stitches: 0, layers: 0, forms: 0, selection: 0, viewport: 0 }
+        function time(name, f) { const t = Date.now(); f(); parts[name] += Date.now() - t }
+        const rounds = Math.max(1, ids.length)
+        for (let i = 0; i < rounds; i++) {
+            if (ids.length > 0) time("select", () => App.selectLayer(ids[i], false))
+            time("scene", () => JSON.parse(App.patternScene()))
+            time("stitches", () => JSON.parse(App.surfaceStitches()))
+            time("layers", () => JSON.parse(App.layers()))
+            time("forms", () => JSON.parse(App.collisionForms()))
+            time("selection", () => JSON.parse(App.selection()))
+            time("viewport", () => JSON.parse(App.viewportModels()))
+        }
+        let line = "uiperf: " + rounds + " clicks, ms per click:"
+        for (const k in parts) line += " " + k + " " + (parts[k] / rounds).toFixed(1)
+        App.automationLog(line)
+        // Dragging a piece with the 3D handles: each step moves it, then everything is read again as after any edit.
+        const piece = layers.find(r => r.kind === "piece")
+        if (piece) {
+            const drag = { begin: 0, move: 0, scene: 0, layers: 0, selection: 0, viewport: 0, end: 0 }
+            function dtime(name, f) { const t = Date.now(); f(); drag[name] += Date.now() - t }
+            App.selectIn3D(piece.id, false)
+            dtime("begin", () => App.gizmoBegin())
+            const steps = 15
+            for (let i = 1; i <= steps; i++) {
+                dtime("move", () => App.gizmoMove(0.004 * i, 0, 0, false))
+                // The panels' own refreshes, as each runs after an edit (the 2D paint is timed separately).
+                dtime("scene", () => patternView.refresh())
+                dtime("layers", () => layersPanel.refresh())
+                dtime("selection", () => propertiesPanel.refresh())
+                dtime("viewport", () => viewport.refresh())
+            }
+            dtime("end", () => App.gizmoEnd())
+            let dline = "uiperf: 3D drag, ms per step:"
+            for (const k of ["move", "scene", "layers", "selection", "viewport"]) dline += " " + k + " " + (drag[k] / steps).toFixed(1)
+            dline += "; begin " + drag.begin.toFixed(1) + ", end " + drag.end.toFixed(1)
+            App.automationLog(dline)
+        }
+        App.automationLog("uiperf: 3D pick (click) " + viewport.benchPick(10).toFixed(1) + " ms")
+        // The 2D paint, measured once things have settled.
+        Qt.callLater(() => { patternView.repaintNow(); paintTimer.start() })
+    }
+    Timer {
+        id: paintTimer; interval: 400
+        onTriggered: {
+            App.automationLog("uiperf: 2D paint " + patternView.paintMs.toFixed(1) + " ms")
+            // Frames shown per second, first turning the camera a little each frame (drawing only), then moving a
+            // piece a little each frame as a drag does (the edit, every panel's refresh and the drawing).
+            perfPhase = "orbit"; perfFrames = 0; perfTimer.start(); perfFrame()
+        }
+    }
+    property string perfPhase: ""
+    property int perfFrames: 0
+    Timer {
+        id: perfTimer; interval: 2500
+        onTriggered: {
+            App.automationLog("uiperf: " + perfPhase + " " + (perfFrames / 2.5).toFixed(1) + " frames/s")
+            if (perfPhase === "orbit") {
+                const rows = JSON.parse(App.layers())
+                const piece = rows.find(r => r.kind === "piece")
+                perfPhase = ""
+                if (piece && (App.selectIn3D(piece.id, false), App.gizmoBegin())) {
+                    perfPhase = "drag"; perfFrames = 0; perfTimer.start(); perfFrame()
+                }
+            } else {
+                App.gizmoEnd()
+                perfPhase = ""
+            }
+        }
+    }
+    function perfFrame() {
+        if (perfPhase === "")
+            return
+        perfFrames++
+        if (perfPhase === "orbit") viewport.yaw += 1
+        else App.gizmoMove(0.002 * (perfFrames % 40), 0, 0, false)
+    }
+
     onFrameSwapped: {
         if (App.startupAutomated)
             App.frameDrawn()
+        if (perfPhase !== "")
+            Qt.callLater(perfFrame)
         if (!viewportConfirmed) {
             viewportConfirmed = true
             App.viewportReady()
@@ -131,7 +215,7 @@ ApplicationWindow {
     // on standard error (App.automationFailed); a run that never gets here is ended by the watchdog in Program.cs.
     Timer {
         // "--view livesim" lets the live simulation run for a while before reporting how fast it was.
-        interval: App.startupSmoke ? 6000 : App.startupView.indexOf("live") >= 0 ? 16000 : 5000
+        interval: App.startupSmoke ? 6000 : App.startupView.indexOf("live") >= 0 || App.startupView.indexOf("uiperf") >= 0 ? 16000 : 5000
         running: App.startupScreenshot !== ""
         onTriggered: {
             App.automationStep("the capture timer fired")
@@ -210,6 +294,7 @@ ApplicationWindow {
             if (view.indexOf("contextmenu") >= 0) contextMenu.popup(patternView, patternView.width * 0.45, patternView.height * 0.35)
             if (view.indexOf("export") >= 0) { window.pendingExport = "fbx"; exportOptions.open() }
             if (view.indexOf("livesim") >= 0) App.benchmarkStart()
+            if (view.indexOf("uiperf") >= 0) window.uiPerf()
             if (view.indexOf("makehuman") >= 0) makeHumanDialog.open()
             if (view.indexOf("bodyshape") >= 0) bodyShape.open()
             if (view.indexOf("saveimage") >= 0) imageOptions.open()
@@ -776,6 +861,7 @@ ApplicationWindow {
             }
 
             LayersPanel {
+                id: layersPanel
                 SplitView.preferredWidth: 280
                 SplitView.minimumWidth: 200
             }

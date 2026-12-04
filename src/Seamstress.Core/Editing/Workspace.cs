@@ -2910,6 +2910,14 @@ public sealed partial class Workspace
     private Vector3 _colliderStartSize;
     private Vector3 _placementSnapOrigin;
     private bool _placementMoved;
+    private bool _placementReshaped;
+
+    /// <summary>
+    /// True while pieces or a collision form are being moved or turned with the 3D handles and nothing but their
+    /// place has changed: the pattern itself (and so the 2D view and the layer list) stays as it was until the drag
+    /// ends, so the interface need only redraw the 3D view and the selection's properties at each step.
+    /// </summary>
+    public bool IsMovingIn3D => _colliderEditing || (_placementStart != null && !_placementReshaped);
 
     /// <summary>Centre of a piece in 3D: where it has been draped, or else where it is arranged.</summary>
     private static Vector3 CentreOf(PatternPiece piece)
@@ -2942,6 +2950,7 @@ public sealed partial class Workspace
             _placementPivot = form.Position;
             _placementSnapOrigin = form.Position;
             _placementMoved = false;
+            _placementReshaped = false;
             _placementStart = null;
             _colliderEditing = true;
             _colliderStartPosition = form.Position;
@@ -2957,6 +2966,7 @@ public sealed partial class Workspace
         // With snapping, a single piece lands with its own position on the grid; several pieces with their centre.
         _placementSnapOrigin = SelectedPieces.Count == 1 ? SelectedPieceObjects().First().Placement.Position : pivot;
         _placementMoved = false;
+        _placementReshaped = false;
         _placementStart = SelectedPieceObjects().ToDictionary(p => p.Id, p =>
         {
             var (min, max) = Outline.Bounds(p);
@@ -3076,6 +3086,7 @@ public sealed partial class Workspace
             return;
         factor = MathF.Max(factor, 0.05f);
         _placementMoved |= factor != 1;
+        _placementReshaped = true;      // scaling pieces changes their pattern
         bool uniform = axis == Vector3.Zero;
         float Along(float share) => uniform ? factor : 1 + (factor - 1) * MathF.Abs(share);
         foreach (var piece in Document.AllPieces())
