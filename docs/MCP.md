@@ -249,3 +249,89 @@ Before showing a result, check it yourself:
   it is.
 - **A layer shows through the one over it.** The inner garment is larger than the outer one where they overlap, or
   the outer garment's `bodyOffsetMm` is too small for the folds underneath.
+
+## Altering a pattern
+
+`alter_pattern` makes the changes a tailor makes to a paper pattern, each as one undo step. Lines and points are in the
+piece's local cm (as `get_project_summary` lists its points; Y up, 0 is usually the hem).
+
+- **Lengthen or shorten** (`operation: "lengthen"` / `"shorten"`, `atY`, `amountCm`): the piece is spread or closed at
+  a line across it, and everything beyond the line moves `amountCm` (`moves`: `"below"`, the hem end, by default, or
+  `"above"`). Shortening closes up a strip of that width.
+- **Widen or narrow** (`"widen"` / `"narrow"`, `atX`): the same at a line down the piece (`moves`: `"right"` by default,
+  or `"left"`). Any slanted line works too: `line: [[x1, y1], [x2, y2]]`, with the side to the right of it (walking from
+  the first point to the second) moving unless `moves: "left"`.
+- **Slash and spread:** add `hinge: [x, y]` (a point on the line, usually where it meets an edge) and the moving side
+  turns about it instead of sliding, opening `amountCm` at the far end of the line and nothing at the hinge: flare a
+  skirt's hem without touching its waist, or add room at the bust.
+- **Seams stay equal.** With `propagate` (on by default) a piece sewn to an edge the line crosses is altered too, at the
+  matching point of its own edge, so a lengthened trouser front takes the back with it along the side and inside leg
+  seams. With `twins` (on by default for lines) pieces cut the same as this one (the same outline after a move, turn or
+  mirror, and the same curves) get the same change: lengthen one sleeve and the other follows. `alsoPieceIds` alters
+  more pieces at the same line, in their own local cm. `notes` says what was altered besides the piece asked for.
+- **Take in or let out** (`"take_in"` / `"let_out"`, `edge` by number or name, `amountCm`): the edge and the edge it is
+  sewn to both move `amountCm` into (or out of) their pieces, so the garment gets `2 x amountCm` smaller (or bigger)
+  round there (`circumferenceChangeCm`). The corners slide along the edges beside them, so a hem stays level.
+  `taperFromCm` and `taperToCm` (cm along the edge from its start) fade the change from nothing at the first to the
+  full amount at the second: take in the waist and taper out to nothing at the hip. A taper that starts part way along
+  a straight edge bends it into a curve (the edge stays one edge). `twins: true` takes in the matching edge of pieces
+  cut the same (off by default for seams).
+- **Drapes.** Draped pieces stay draped: every changed piece takes its drape, creases and pins over through the
+  alteration itself (the cloth beyond the line moves with it, the new strip starts closed up at the line), so simulate
+  and the new length or width settles in from where the garment was. `keepDrape: false` lays the altered pieces flat
+  instead. `drapeCarried` and `drapeReset` name the pieces each way.
+- **The reply** lists every seam on the altered pieces with its two lengths now and before (`wasACm`, `wasBCm`),
+  `mismatchCm` and whether it `changed`; `advice` names seams that now differ by more than 3 mm (the longer side eases
+  or gathers in), which happens when a line crosses an edge whose partner could not follow.
+- Alterations move existing points (and curve control points), never add them, so edge numbers and seams stay as they
+  were. A line crossing a slanted or curved edge stretches that edge between its two ends rather than inserting a
+  straight-sided strip, so lengthening at a line across a flared side seam also changes its flare slightly. Shortening
+  that would close up an edge, or a change that would fold an outline over itself, is refused.
+
+## Gathers, elastic and bunching
+
+`gather_cloth` puts fullness into cloth on purpose, simulates the garment (`frames`, default 90; `useGpu`, CPU or CUDA)
+and measures the result on the draped cloth. `simulate: false` only makes the change.
+
+- **Gathers** (`mode: "gather"`, `pieceAId`/`edgeA` the longer edge, `pieceBId`/`edgeB` the shorter, optional
+  `reversed`): the edges are sewn (unless they already are) and the mesher puts the same number of points on both, so
+  the extra length becomes even gathers. `gatherRatio` is the longer edge over the shorter: about 1.2 to 2.5 reads as
+  gathers, under 1.05 is only ease, above 4 is refused. The reply gives both edges' pattern and draped lengths and
+  `drapedShare`, the gathered edge's draped length over its cut length (near 1 / ratio once it has drawn in).
+- **Elastic** (`mode: "elastic"`, `pieceId`, `edge`, `widthCm` default 3, `shrink` default 0.8): a band is cut along
+  the edge (as `inset_band` does, still sewn to everything) and made `shrink` times its length at rest. Shrinking acts
+  along the pattern's grain, so a band whose edge runs at a slant is turned in the pattern until it runs along one,
+  keeping its place in 3D (`turnedDegrees`, `grain`). The reply gives the band's outer edge cut, at rest and draped
+  (`lengthChangeCm`, `lengthChangePercent`); `advice` says when it has hardly drawn in (stiff cloth or the body holding
+  it out, or not enough frames). A band along a strongly curved edge only shrinks along its overall direction.
+- **Bunching** (`mode: "bunch"`, `pieceId`, `fromCm`/`toCm`, `axis` `"y"` default or `"x"`, `percent` default 25):
+  the part of the piece between two lines across it is cut into a band of its own, sewn to the parts either side and
+  to everything the piece was sewn to (a seam on a divided edge is split to match, dividing the edge it was sewn to at
+  the same place), and made `percent` shorter at rest along the axis, so it ruches: a pushed-up sleeve, a ruched side.
+  Lines past the piece's ends need no cut (the whole piece shrinks). `creases: true` sets creases on the band once
+  draped, so its folds stay. The reply gives the band's span on the pattern, at rest and draped.
+- Elastic and bunching add pieces (`band`, `pieces`) and are one undo step each with their simulation.
+
+## Testing a fabric's drape
+
+`fabric_drape_test` is a virtual Cusick drape tester. A circle of the fabric (`fabricRadiusCm`, default 15: the
+standard 30 cm specimen) is clamped flat on a round pedestal (`pedestalRadiusCm`, default 9: the standard 18 cm disc),
+with no avatar, in a throwaway project: the open project is not touched and no undo step is made. The clamp is the
+pinned centre disc, meshed with a round rim, so its top is flat and round; a capsule collision form below it stands
+for the pedestal's column (a colliding form keeps the run on the CPU, so `backend` says CPU even with `useGpu`). The
+cloth hangs until it is still (`maxFrames`, default 360).
+
+- **Which fabric:** `preset`, the `set_fabric` fields (`density`, `stretch`, `shear`, `bend`, `damping`, `friction`,
+  `thickness`), or `copyFromPieceId` to test a piece of the open project. `fabrics: [{...}, {...}]` compares several
+  (up to 8) in one call, each with those fields and an optional `name`.
+- **The numbers:** `drapeCoefficient` = (shadow area from above - pedestal disc) / (fabric circle - pedestal disc):
+  1 stays flat, 0 hangs straight down. Real cloth measures about 0.2-0.4 soft jersey and silk, 0.5-0.7 cotton
+  shirting, 0.7-0.9 denim and canvas; `reads` puts the result in those words. `folds` counts the lobes round the hem
+  (peaks of its radius standing out from the valleys either side), `hemDropCm` how far the hem hangs below the
+  pedestal top (mean and max, against `overhangCm`), `foldDepthCm` how deep the folds are.
+- **Mesh spacing matters.** The simulation drapes softer on finer meshes, as garments do, so the test drapes at the
+  spacing the garment uses: the copied piece's own, otherwise 2 cm (the garment default), or `particleDistanceCm`. At
+  2 cm the presets land near real cloth (silk about 0.17, denim about 0.59, leather about 0.63); at 1 cm everything
+  reads softer. Compare fabrics at the same spacing.
+- `imagePath` writes a PNG of each draped circle from above and from the side (with several fabrics, each fabric's
+  name is added before the extension).
