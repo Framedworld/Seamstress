@@ -353,6 +353,9 @@ public sealed partial class McpToolRegistry
         CritiqueTools.CritiqueDefinition(),
         CritiqueTools.CompareDefinition(),
         CritiqueTools.TuckDefinition(),
+        LayerCheckTools.Definition(),
+        PatternCheckTools.Definition(),
+        SnapshotTools.Definition(),
         WrinkleTools.Definition(),
         Tool("render_preview", "Render a shaded, textured PNG of the draped outfit without the desktop app (and/or a 2D pattern SVG). Any camera: named views side by side, or yaw/pitch; frame the whole figure, a point, or one piece for a close look.", new JsonObject
         {
@@ -476,6 +479,9 @@ public sealed partial class McpToolRegistry
             "critique_outfit" => CritiqueTools.Critique(_session, args),
             "compare_to_reference" => CritiqueTools.CompareToReference(_session, args),
             "tuck_layers" => CritiqueTools.TuckLayers(_session, args),
+            "check_layers" => LayerCheckTools.Check(_session, args),
+            "check_pattern" => PatternCheckTools.Check(_session, args),
+            "snapshot" => SnapshotTools.Run(_session, args),
             "match_wrinkles" => WrinkleTools.Match(_session, args),
             "export_garment" => ExportGarment(args),
             "import_mesh_as_pattern" => ImportMeshAsPattern(args),

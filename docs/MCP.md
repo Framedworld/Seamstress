@@ -249,3 +249,69 @@ Before showing a result, check it yourself:
   it is.
 - **A layer shows through the one over it.** The inner garment is larger than the outer one where they overlap, or
   the outer garment's `bodyOffsetMm` is too small for the folds underneath.
+
+## check_layers
+
+`check_layers` (optional `garmentId`, `toleranceMm`, `minVertices`, `maxSpots`) looks only at the layering of the
+draped outfit, in full and quickly (no simulation, changes nothing). For each pair of visible draped garments where one
+is worn over the other (by `layer`, then `bodyOffsetMm`) it finds every place where the inner one lies outside the outer
+surface by more than `toleranceMm` (default 1) plus half the outer garment's thickness, and groups them into spots:
+
+- `spots`: each with `type` (`show_through`, or `hem_order` where the spot is at a free edge of the inner piece),
+  `severity`, `inner` and `outer` (garment, piece, `patternCm` on each piece's own pattern, `at` in metres), `depthMm`
+  (deepest) and `meanDepthMm`, `vertices` and `areaCm2`, `look` (render_preview arguments looking straight at it) and
+  `fixes` (`tuck_layers` first, then `set_garment` with more `bodyOffsetMm`, or `pull_cloth` pushing a hem in).
+- `wrongSide`: whole pieces on the wrong side, judged over the part of the piece the other garment covers:
+  `piece_outside` (most of an inner piece lies over the garment worn over it, such as a hood that ended up over the
+  cloak) and `piece_under` (most of an outer piece lies under what it is worn over), with the share on the wrong side,
+  the mean distance, and the mean distance from the body of the piece and of the other garment there. `tuck_layers`
+  cannot move a whole piece across: the fixes are `reset_drape` and simulate the outer garment again, or
+  `set_garment` `layer` when the piece is meant to be on top. Spots on a piece already reported here are not listed again.
+- `pairs`: every pair checked, with the vertices checked, covered, poking through and the deepest.
+
+`critique_outfit` lists at most the two worst layering spots per pair among everything else; `check_layers` lists them
+all with both pattern places and areas. Fix wrong-side pieces first, then `tuck_layers`, then check again.
+
+## check_pattern
+
+`check_pattern` (optional `garmentId`, `mismatchPercent`, `farCm`, `includeInfo`, `maxIssues`) checks the pattern, its
+seams and its 3D arrangement before simulating, in a moment, and changes nothing. Issues are ranked by severity
+(`critical`, `major`, `minor`, `info`), each with `fix` (a tool and its arguments where one fits) and `details`:
+
+| Type | What it means |
+|---|---|
+| `broken_seam` | A seam or surface stitch refers to a piece or edge that is gone (`delete_seam`). |
+| `edge_sewn_to_itself`, `duplicate_seam` | An edge sewn to itself; the same two edges sewn twice. |
+| `edge_sewn_twice` | One edge in two seams: pulled two ways at once. Cut the edge in two and sew each part once. |
+| `seam_twisted` | As the pieces are arranged, the seam's ends meet the other way round (the same test `sew_edges` uses to choose the direction): `reverse_seam`. |
+| `length_mismatch` | Sewn edges differ by more than `mismatchPercent` (default 3) of the longer; the description says whether that reads as ease (up to 8%), gathers (25% and more) or neither. |
+| `piece_not_sewn` | A piece sewn to nothing (no seam, no surface stitch) in a garment of several pieces. |
+| `open_edges` | Per piece, the edges left open: named hem, neck, cuff, opening, waist, armhole and the like (and hole edges) as `info`; the rest as `minor` (`info` in a one-piece garment). |
+| `piece_facing_inward` | An undraped piece arranged with its outer side towards the body: `arrange_piece_3d` turned round. |
+| `piece_in_body` | An undraped piece arranged partly inside the body: `arrange_piece_3d` moved out along the body's normal. |
+| `body_between_seam` | The straight line between two pieces' sewn edges, as arranged, runs more than 4 cm through the body (a piece closed on itself, like a sleeve, is not counted). |
+| `seam_far_apart` | Two sewn edges more than `farCm` (default 45) apart as arranged. |
+| `open_seam` | A seam already draped that is still more than 5 mm open, with the reason. |
+| `stitch_off_host`, `stitch_length_mismatch` | A surface stitch whose line leaves its host piece by more than 5 mm; one whose line and edge differ in length. |
+
+The arrangement checks use where each piece is now (its drape where it has one, otherwise its arrangement) and skip
+pieces already draped. Edge numbers are 0-based (edge n starts at point n).
+
+## snapshot
+
+`snapshot` keeps named copies of the whole project (patterns, seams, arrangement, drapes, fabrics, collision forms) to
+try something and come back, in memory for the session. `action` is one of:
+
+- `save` (`name`, optional `note`, `path`, `overwrite`): keep the project as it is now. With `path` the copy is also
+  written as a project file; the open project's own file and name are left alone. At most 30 are kept.
+- `restore` (`name`, optional `keepCurrentAs`): put a copy back. It is one undo step (in the window, one "Agent:
+  snapshot" step); `keepCurrentAs` first keeps the project as it is. The snapshot itself is unchanged, so it can be
+  restored again. The loaded avatar is not part of a snapshot.
+- `list`, `delete` (`name`).
+- `compare` (`name`, optional `other`: another snapshot, or `current` for the project as it is now, the default): per
+  garment the mean and largest movement of the cloth in mm (vertex by vertex where a piece is meshed alike in both),
+  the piece that moved most, pieces meshed differently in between, garments or pieces only in one, and the open seams
+  in each. With `render: true` (optional `outputPath`, `view` or `yaw`, `height`, `showAvatar`) it also writes the two
+  side by side (a on the left) and returns the path as `picture`.
+
+Only `restore` changes the project: the other actions leave no undo step.
