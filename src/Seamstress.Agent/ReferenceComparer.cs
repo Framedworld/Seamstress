@@ -379,7 +379,8 @@ public static class ReferenceComparer
     // ---- Segmentation --------------------------------------------------------------------------------------------
 
     [ThreadStatic] private static string? _lastSegmentation;
-    private static string LastSegmentation => _lastSegmentation ?? "";
+    /// <summary>How the last <see cref="Segment"/> on this thread found the figure (alpha, or grown background and its contrast).</summary>
+    public static string LastSegmentation => _lastSegmentation ?? "";
 
     /// <summary>
     /// The figure in a reference picture: its alpha when it has a transparent background, otherwise everything not

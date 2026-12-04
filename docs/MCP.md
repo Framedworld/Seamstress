@@ -60,18 +60,18 @@ step named `Agent: <tool>`.
 
 | Task | Tools |
 |---|---|
-| Project | `new_project`, `open_project`, `save_project`, `get_project_summary`, `export_garment` (.glb .gltf .obj .fbx .svg), `live_link` (work in the open window or headless) |
+| Project | `new_project`, `open_project`, `save_project`, `get_project_summary`, `export_garment` (.glb .gltf .obj .fbx .svg), `live_link` (work in the open window or headless), `snapshot` (save, restore, compare named copies) |
 | Body | `load_avatar`, `get_avatar_landmarks`, `list_body_profiles`, `save_body_profile`, `load_body_profile`, `step_pose`, `play_animation`, `refit_garment_to_body`, `inspect_metahuman_dna` |
 | Garments | `create_garment`, `set_garment` (name, layer, body offset, mesh density, thickness, visibility, `frozen`, `deactivated`, `inflation`), `add_template_garment` (fitted tee, trousers, jacket and hoodie cut to the body; trousers take `outseamBackCm` and `hemGirthCm`) |
-| Pieces | `add_piece`, `add_rectangle_piece`, `mirror_piece`, `cut_piece`, `inset_band`, `delete_piece`, `arrange_piece_3d`, `layout_pattern`, `import_mesh_as_pattern` |
+| Pieces | `add_piece`, `add_rectangle_piece`, `mirror_piece`, `cut_piece`, `inset_band`, `delete_piece`, `arrange_piece_3d`, `layout_pattern`, `import_mesh_as_pattern`, `alter_pattern` (lengthen, widen, slash and spread, take in; seams stay equal), `gather_cloth` (gathers, elastic, bunching) |
 | Shaping inside a piece | `add_internal_line` (a line the mesh follows; with `foldAngle` a fold line: crease, cuff, lapel roll), `set_fold_line`, `delete_internal_line`, `add_dart` (`atCm`, `widthCm`, `lengthCm` or the point), `add_pleats` (knife pleats along an edge: `count`, `depthCm`, `fromCm`, `toCm`, `stitchDownCm`) |
 | Sewing | `sew_edges`, `sew_named`, `auto_sew`, `sew_surface_stitch`, `reverse_seam`, `delete_seam` |
 | Blocks | `add_patch` (patch, pocket, flap; on a piece or centred on a seam), `add_tube` (sleeve, cuff, leg), `add_collar` (stand, gathered cowl, or with `rollCm` a padded roll such as a pushed-down hood), `add_hood` (laid down the back, or with `up` worn on the head), `add_hardware` (snap, button, rivet, bar, buckle, pen, handle, wrench, custom) |
-| Fabric and look | `set_fabric`, `set_material`, `pin_piece`, `set_creases` |
+| Fabric and look | `set_fabric`, `set_material`, `pin_piece`, `set_creases`, `fabric_drape_test` (virtual drape tester), `project_texture` (paint a concept onto the pieces) |
 | Collision forms | `add_collision_form` (sphere, capsule or box; `fitToGarment`, or `around: "head"` for holding a hood up), `set_collision_form` (move, turn, resize, `collides`, `visible`, friction, `garmentId`), `delete_collision_form`; `get_project_summary` lists them |
 | Simulation | `simulate`, `set_quality` (draft or final), `pull_cloth` (with `withGarments`, other garments move with it and collide; with `drag`, led like the app's Pinch tool through `viaCm` waypoints), `match_wrinkles` (the wrinkles of a reference picture laid in as fold lines), `reset_drape`, `inspect_fit`, `fit_map` (stretch, pressure and distance to the body, with the worst places), `ease_pattern` (let the pattern out where it is stretched across, row by row; reports first, `apply` changes it), `locate_on_piece` |
-| Looking | `render_preview` (shaded and textured PNG from any angle, framed on the figure, a point or one piece; 2D pattern SVG) |
-| Checking | `critique_outfit` (ranked list of concrete problems, each with a place and a suggested fix), `compare_to_reference` (render with a reference picture's camera, side by side, with silhouette and colour scores), `tuck_layers` (put inner layers showing through, or hems over the layer worn over them, back under it without simulating) |
+| Looking | `render_preview` (shaded and textured PNG from any angle, framed on the figure, a point or one piece; 2D pattern SVG; with `labels`, piece names and seams drawn on), `pick_render` (what piece and pattern place is under a pixel) |
+| Checking | `critique_outfit` (ranked list of concrete problems, each with a place and a suggested fix), `compare_to_reference` (render with a reference picture's camera, side by side, with silhouette and colour scores), `tuck_layers` (put inner layers showing through, or hems over the layer worn over them, back under it without simulating), `check_pattern` (before simulating), `check_layers` (every show-through), `compare_fit_by_region` (cm too wide or narrow per height band, hems) |
 
 Edges can be given by number or by name everywhere. A back piece is turned round, so its own pattern x runs the other
 way (pattern x = -body x) when you refer to points on it, for example in `add_patch`.
@@ -249,3 +249,212 @@ Before showing a result, check it yourself:
   it is.
 - **A layer shows through the one over it.** The inner garment is larger than the outer one where they overlap, or
   the outer garment's `bodyOffsetMm` is too small for the folds underneath.
+
+## Pointing at a render
+
+- **`pick_render`** says what is under pixels of a `render_preview` image. Give it the same camera arguments
+  (`views` or `yaw`/`pitch`, `width`, `height`, `focus`, `spanCm`, `focusPieceId`, `showAvatar`) and `points`
+  (`[[x, y], ...]` in pixels, 0,0 top left, up to 2000). For each point it returns `hit` (`garment`, `body`, `nothing`,
+  `outside`), the `view` of the panel it falls in, and for cloth the garment, the piece, `patternCm` (the place on the
+  piece's own pattern: what `pull_cloth`, `add_patch` and `locate_on_piece` take), `nearestEdge` (`index`, `name`,
+  `distanceCm` on the pattern) and `position` (3D, metres). The pixels are the render's own: both use one camera
+  (`PreviewCamera`), and a pixel is looked up at its centre. A pixel on the outline that the render blends with the
+  backdrop, or the darker line render_preview draws along a cut edge seen edge-on, may come back as `nothing`. With
+  `pngPath` it also writes the render with the points marked. Changes nothing.
+- **`render_preview` with `labels: true`** writes each visible piece's name on the piece (where most of it shows, in
+  each view) and draws the seams along their edges in the colours the 2D view gives them (`PatternEditor.SeamColor`):
+  solid for closed seams, and an open seam also gets dashed threads across its gap. Lines hidden behind the body or
+  other cloth are left out. The result gains `labels`: `pieces` (name, view, the pixel the name is centred on) and
+  `seams` (colour, the two pieces and edges, `open`, `gapCm`). Without `labels` the image and the result are as before.
+
+## Fit against a concept, region by region
+
+- **`compare_fit_by_region`** (`referencePath`; `view` or `yaw`/`pitch` as the reference shows; `showAvatar`, default
+  true; `bands`, default 20; `toleranceCm`, default 2; `height`, default 800; `outputPath`, default `*_fit.png`)
+  cuts the figure out of the reference (its alpha if it has one, otherwise the background grown in from the border, as
+  `compare_to_reference`; `segmentation` says which and how sure) and compares its silhouette with the outfit's from
+  the same view, in height bands from the top of the figure (0%) to the feet (100%). Both figures are scaled to the
+  same height, the render's as measured with its camera (`figureHeightCm`; `avatarHeightCm` for comparison), so the
+  centimetres are the avatar's. Per band: `reference` and `render` give `leftCm`/`rightCm` (how far the figure reaches
+  from its centre line on each side of the image) and `widthCm`; `renderMinusReferenceCm` is positive where the render
+  reaches further out (too wide); `renderEdgePieces` names the piece making the render's edge. `sides` says which of
+  the avatar's sides is on each side of the image (front and back views). `hints` merge neighbouring bands into
+  sentences, largest first ("Image left (avatar's right) at 35-45% height (waist_hips): render 3.1 cm too wide (reaches
+  further out than the reference), piece Sleeve."). `hems` give each garment's lowest edge (`hemAtPercent`,
+  `hemAboveFeetCm`) against the nearest edge running across the reference's figure (`referenceEdgesAcrossPercent`:
+  hems, belts, cuffs, boot tops): `lengthenCm` above 0 means the reference's edge is lower. The overlay shows the
+  reference dimmed, its outline in red and the render's in cyan (scaled and centred the same), the bands that differ
+  marked in yellow with their centimetres, render hems dashed cyan and the reference's edges as orange ticks. A
+  reference in another pose, cropped, or on a busy background throws the numbers off: look at the overlay first.
+  Changes nothing.
+
+## Painting from a picture
+
+- **`project_texture`** (`referencePath`; `view` or `yaw`/`pitch`; `garmentIds`, `pieceIds`; `pxPerCm`, default 4;
+  `maxSize`, default 2048; `blend`, default 1; `unseen`: `mean` or `keep`; `align`: `figure` or `camera`; `height`,
+  default 1000; `outputDir`, default `<picture>_textures` next to it) projects a picture onto the draped garments from
+  the view it shows and bakes one texture per piece. Every texel of a piece is followed to its point on the drape, seen
+  from that camera, and checked against what render_preview would show there (the same piece, at the same place of its
+  pattern: not behind the body, another piece or a fold of itself); in sight it takes the picture's colour (mixed with
+  what the piece shows now by `blend`), out of sight the piece's mean seen colour (`unseen: mean`) or what the piece
+  shows now (`unseen: keep`, which keeps its old colour or texture). `align: figure` lines the picture's figure up with
+  the render's row by row (as `match_wrinkles`), for concept art in any framing; `align: camera` takes the picture as
+  framed exactly like render_preview frames that view at the picture's aspect (a render painted over). Each textured
+  piece gets a material of its own, white with the texture fitted to the piece (`repeat: 0`), so the paint follows the
+  pattern when the cloth moves; projecting again onto the same `outputDir` updates those materials in place. The
+  result lists each piece's `texturePath`, `size`, `seenShare` (the part of the piece the picture showed) and
+  `materialId`, and `notSeen` the pieces out of sight. The picture's own light and shade are baked in and the renderer
+  lights the cloth on top, so flat-lit art works best. For the back, project a back view onto the same pieces with
+  `unseen: keep`. Drape first: the texture follows the drape at the time.
+
+## check_layers
+
+`check_layers` (optional `garmentId`, `toleranceMm`, `minVertices`, `maxSpots`) looks only at the layering of the
+draped outfit, in full and quickly (no simulation, changes nothing). For each pair of visible draped garments where one
+is worn over the other (by `layer`, then `bodyOffsetMm`) it finds every place where the inner one lies outside the outer
+surface by more than `toleranceMm` (default 1) plus half the outer garment's thickness, and groups them into spots:
+
+- `spots`: each with `type` (`show_through`, or `hem_order` where the spot is at a free edge of the inner piece),
+  `severity`, `inner` and `outer` (garment, piece, `patternCm` on each piece's own pattern, `at` in metres), `depthMm`
+  (deepest) and `meanDepthMm`, `vertices` and `areaCm2`, `look` (render_preview arguments looking straight at it) and
+  `fixes` (`tuck_layers` first, then `set_garment` with more `bodyOffsetMm`, or `pull_cloth` pushing a hem in).
+- `wrongSide`: whole pieces on the wrong side, judged over the part of the piece the other garment covers:
+  `piece_outside` (most of an inner piece lies over the garment worn over it, such as a hood that ended up over the
+  cloak) and `piece_under` (most of an outer piece lies under what it is worn over), with the share on the wrong side,
+  the mean distance, and the mean distance from the body of the piece and of the other garment there. `tuck_layers`
+  cannot move a whole piece across: the fixes are `reset_drape` and simulate the outer garment again, or
+  `set_garment` `layer` when the piece is meant to be on top. Spots on a piece already reported here are not listed again.
+- `pairs`: every pair checked, with the vertices checked, covered, poking through and the deepest.
+
+`critique_outfit` lists at most the two worst layering spots per pair among everything else; `check_layers` lists them
+all with both pattern places and areas. Fix wrong-side pieces first, then `tuck_layers`, then check again.
+
+## check_pattern
+
+`check_pattern` (optional `garmentId`, `mismatchPercent`, `farCm`, `includeInfo`, `maxIssues`) checks the pattern, its
+seams and its 3D arrangement before simulating, in a moment, and changes nothing. Issues are ranked by severity
+(`critical`, `major`, `minor`, `info`), each with `fix` (a tool and its arguments where one fits) and `details`:
+
+| Type | What it means |
+|---|---|
+| `broken_seam` | A seam or surface stitch refers to a piece or edge that is gone (`delete_seam`). |
+| `edge_sewn_to_itself`, `duplicate_seam` | An edge sewn to itself; the same two edges sewn twice. |
+| `edge_sewn_twice` | One edge in two seams: pulled two ways at once. Cut the edge in two and sew each part once. |
+| `seam_twisted` | As the pieces are arranged, the seam's ends meet the other way round (the same test `sew_edges` uses to choose the direction): `reverse_seam`. |
+| `length_mismatch` | Sewn edges differ by more than `mismatchPercent` (default 3) of the longer; the description says whether that reads as ease (up to 8%), gathers (25% and more) or neither. |
+| `piece_not_sewn` | A piece sewn to nothing (no seam, no surface stitch) in a garment of several pieces. |
+| `open_edges` | Per piece, the edges left open: named hem, neck, cuff, opening, waist, armhole and the like (and hole edges) as `info`; the rest as `minor` (`info` in a one-piece garment). |
+| `piece_facing_inward` | An undraped piece arranged with its outer side towards the body: `arrange_piece_3d` turned round. |
+| `piece_in_body` | An undraped piece arranged partly inside the body: `arrange_piece_3d` moved out along the body's normal. |
+| `body_between_seam` | The straight line between two pieces' sewn edges, as arranged, runs more than 4 cm through the body (a piece closed on itself, like a sleeve, is not counted). |
+| `seam_far_apart` | Two sewn edges more than `farCm` (default 45) apart as arranged. |
+| `open_seam` | A seam already draped that is still more than 5 mm open, with the reason. |
+| `stitch_off_host`, `stitch_length_mismatch` | A surface stitch whose line leaves its host piece by more than 5 mm; one whose line and edge differ in length. |
+
+The arrangement checks use where each piece is now (its drape where it has one, otherwise its arrangement) and skip
+pieces already draped. Edge numbers are 0-based (edge n starts at point n).
+
+## snapshot
+
+`snapshot` keeps named copies of the whole project (patterns, seams, arrangement, drapes, fabrics, collision forms) to
+try something and come back, in memory for the session. `action` is one of:
+
+- `save` (`name`, optional `note`, `path`, `overwrite`): keep the project as it is now. With `path` the copy is also
+  written as a project file; the open project's own file and name are left alone. At most 30 are kept.
+- `restore` (`name`, optional `keepCurrentAs`): put a copy back. It is one undo step (in the window, one "Agent:
+  snapshot" step); `keepCurrentAs` first keeps the project as it is. The snapshot itself is unchanged, so it can be
+  restored again. The loaded avatar is not part of a snapshot.
+- `list`, `delete` (`name`).
+- `compare` (`name`, optional `other`: another snapshot, or `current` for the project as it is now, the default): per
+  garment the mean and largest movement of the cloth in mm (vertex by vertex where a piece is meshed alike in both),
+  the piece that moved most, pieces meshed differently in between, garments or pieces only in one, and the open seams
+  in each. With `render: true` (optional `outputPath`, `view` or `yaw`, `height`, `showAvatar`) it also writes the two
+  side by side (a on the left) and returns the path as `picture`.
+
+Only `restore` changes the project: the other actions leave no undo step.
+
+## Altering a pattern
+
+`alter_pattern` makes the changes a tailor makes to a paper pattern, each as one undo step. Lines and points are in the
+piece's local cm (as `get_project_summary` lists its points; Y up, 0 is usually the hem).
+
+- **Lengthen or shorten** (`operation: "lengthen"` / `"shorten"`, `atY`, `amountCm`): the piece is spread or closed at
+  a line across it, and everything beyond the line moves `amountCm` (`moves`: `"below"`, the hem end, by default, or
+  `"above"`). Shortening closes up a strip of that width.
+- **Widen or narrow** (`"widen"` / `"narrow"`, `atX`): the same at a line down the piece (`moves`: `"right"` by default,
+  or `"left"`). Any slanted line works too: `line: [[x1, y1], [x2, y2]]`, with the side to the right of it (walking from
+  the first point to the second) moving unless `moves: "left"`.
+- **Slash and spread:** add `hinge: [x, y]` (a point on the line, usually where it meets an edge) and the moving side
+  turns about it instead of sliding, opening `amountCm` at the far end of the line and nothing at the hinge: flare a
+  skirt's hem without touching its waist, or add room at the bust.
+- **Seams stay equal.** With `propagate` (on by default) a piece sewn to an edge the line crosses is altered too, at the
+  matching point of its own edge, so a lengthened trouser front takes the back with it along the side and inside leg
+  seams. With `twins` (on by default for lines) pieces cut the same as this one (the same outline after a move, turn or
+  mirror, and the same curves) get the same change: lengthen one sleeve and the other follows. `alsoPieceIds` alters
+  more pieces at the same line, in their own local cm. `notes` says what was altered besides the piece asked for.
+- **Take in or let out** (`"take_in"` / `"let_out"`, `edge` by number or name, `amountCm`): the edge and the edge it is
+  sewn to both move `amountCm` into (or out of) their pieces, so the garment gets `2 x amountCm` smaller (or bigger)
+  round there (`circumferenceChangeCm`). The corners slide along the edges beside them, so a hem stays level.
+  `taperFromCm` and `taperToCm` (cm along the edge from its start) fade the change from nothing at the first to the
+  full amount at the second: take in the waist and taper out to nothing at the hip. A taper that starts part way along
+  a straight edge bends it into a curve (the edge stays one edge). `twins: true` takes in the matching edge of pieces
+  cut the same (off by default for seams).
+- **Drapes.** Draped pieces stay draped: every changed piece takes its drape, creases and pins over through the
+  alteration itself (the cloth beyond the line moves with it, the new strip starts closed up at the line), so simulate
+  and the new length or width settles in from where the garment was. `keepDrape: false` lays the altered pieces flat
+  instead. `drapeCarried` and `drapeReset` name the pieces each way.
+- **The reply** lists every seam on the altered pieces with its two lengths now and before (`wasACm`, `wasBCm`),
+  `mismatchCm` and whether it `changed`; `advice` names seams that now differ by more than 3 mm (the longer side eases
+  or gathers in), which happens when a line crosses an edge whose partner could not follow.
+- Alterations move existing points (and curve control points), never add them, so edge numbers and seams stay as they
+  were. A line crossing a slanted or curved edge stretches that edge between its two ends rather than inserting a
+  straight-sided strip, so lengthening at a line across a flared side seam also changes its flare slightly. Shortening
+  that would close up an edge, or a change that would fold an outline over itself, is refused.
+
+## Gathers, elastic and bunching
+
+`gather_cloth` puts fullness into cloth on purpose, simulates the garment (`frames`, default 90; `useGpu`, CPU or CUDA)
+and measures the result on the draped cloth. `simulate: false` only makes the change.
+
+- **Gathers** (`mode: "gather"`, `pieceAId`/`edgeA` the longer edge, `pieceBId`/`edgeB` the shorter, optional
+  `reversed`): the edges are sewn (unless they already are) and the mesher puts the same number of points on both, so
+  the extra length becomes even gathers. `gatherRatio` is the longer edge over the shorter: about 1.2 to 2.5 reads as
+  gathers, under 1.05 is only ease, above 4 is refused. The reply gives both edges' pattern and draped lengths and
+  `drapedShare`, the gathered edge's draped length over its cut length (near 1 / ratio once it has drawn in).
+- **Elastic** (`mode: "elastic"`, `pieceId`, `edge`, `widthCm` default 3, `shrink` default 0.8): a band is cut along
+  the edge (as `inset_band` does, still sewn to everything) and made `shrink` times its length at rest. Shrinking acts
+  along the pattern's grain, so a band whose edge runs at a slant is turned in the pattern until it runs along one,
+  keeping its place in 3D (`turnedDegrees`, `grain`). The reply gives the band's outer edge cut, at rest and draped
+  (`lengthChangeCm`, `lengthChangePercent`); `advice` says when it has hardly drawn in (stiff cloth or the body holding
+  it out, or not enough frames). A band along a strongly curved edge only shrinks along its overall direction.
+- **Bunching** (`mode: "bunch"`, `pieceId`, `fromCm`/`toCm`, `axis` `"y"` default or `"x"`, `percent` default 25):
+  the part of the piece between two lines across it is cut into a band of its own, sewn to the parts either side and
+  to everything the piece was sewn to (a seam on a divided edge is split to match, dividing the edge it was sewn to at
+  the same place), and made `percent` shorter at rest along the axis, so it ruches: a pushed-up sleeve, a ruched side.
+  Lines past the piece's ends need no cut (the whole piece shrinks). `creases: true` sets creases on the band once
+  draped, so its folds stay. The reply gives the band's span on the pattern, at rest and draped.
+- Elastic and bunching add pieces (`band`, `pieces`) and are one undo step each with their simulation.
+
+## Testing a fabric's drape
+
+`fabric_drape_test` is a virtual Cusick drape tester. A circle of the fabric (`fabricRadiusCm`, default 15: the
+standard 30 cm specimen) is clamped flat on a round pedestal (`pedestalRadiusCm`, default 9: the standard 18 cm disc),
+with no avatar, in a throwaway project: the open project is not touched and no undo step is made. The clamp is the
+pinned centre disc, meshed with a round rim, so its top is flat and round; a capsule collision form below it stands
+for the pedestal's column (a colliding form keeps the run on the CPU, so `backend` says CPU even with `useGpu`). The
+cloth hangs until it is still (`maxFrames`, default 360).
+
+- **Which fabric:** `preset`, the `set_fabric` fields (`density`, `stretch`, `shear`, `bend`, `damping`, `friction`,
+  `thickness`), or `copyFromPieceId` to test a piece of the open project. `fabrics: [{...}, {...}]` compares several
+  (up to 8) in one call, each with those fields and an optional `name`.
+- **The numbers:** `drapeCoefficient` = (shadow area from above - pedestal disc) / (fabric circle - pedestal disc):
+  1 stays flat, 0 hangs straight down. Real cloth measures about 0.2-0.4 soft jersey and silk, 0.5-0.7 cotton
+  shirting, 0.7-0.9 denim and canvas; `reads` puts the result in those words. `folds` counts the lobes round the hem
+  (peaks of its radius standing out from the valleys either side), `hemDropCm` how far the hem hangs below the
+  pedestal top (mean and max, against `overhangCm`), `foldDepthCm` how deep the folds are.
+- **Mesh spacing matters.** The simulation drapes softer on finer meshes, as garments do, so the test drapes at the
+  spacing the garment uses: the copied piece's own, otherwise 2 cm (the garment default), or `particleDistanceCm`. At
+  2 cm the presets land near real cloth (silk about 0.17, denim about 0.59, leather about 0.63); at 1 cm everything
+  reads softer. Compare fabrics at the same spacing.
+- `imagePath` writes a PNG of each draped circle from above and from the side (with several fabrics, each fabric's
+  name is added before the extension).

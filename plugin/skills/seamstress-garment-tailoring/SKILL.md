@@ -4,8 +4,10 @@ description: >-
   Build layered, sewn and draped outfits on a custom avatar in Seamstress through its MCP server or a Python script:
   reading a concept, loading and measuring the body, fitted templates, drafting, sewing, layering with frozen garments,
   fold lines (cuffs, collars, creases), hoods, pockets and trim, hardware, shaped folds (pull_cloth, drag,
-  set_creases), wrinkles matched from a reference picture (match_wrinkles), textures, and checking the result
-  (critique_outfit, compare_to_reference). Use when designing, fitting or polishing clothing in Seamstress.
+  set_creases), wrinkles matched from a reference picture (match_wrinkles), pattern alterations (alter_pattern),
+  gathers, elastic and bunching (gather_cloth), fabric drape tests, snapshots, textures painted from a concept
+  (project_texture), and checking the result (check_pattern, check_layers, critique_outfit, compare_fit_by_region,
+  compare_to_reference, pick_render). Use when designing, fitting or polishing clothing in Seamstress.
 ---
 
 <!-- Generated from docs/skills/seamstress-garment-tailoring/SKILL.md by plugin/scripts/sync_skill.py. Do not edit this copy: edit
@@ -31,8 +33,12 @@ reference: `docs/MCP.md`.
 - **Build from the skin out**, one layer per stage, each saved, so a stage can be redone without the rest.
 - **Look after every stage**: `render_preview` of the whole figure, then close-ups (`focusPieceId`, `spanCm`) of the
   places that matter, front, side and back. Read `openSeams`, peak speed and the critic's list; do not trust one view.
-- **Change one thing at a time** and keep the last good version (a copy of the script or the project). When a result
-  someone liked gets lost in later changes, go back to it and bring the new things in one by one.
+- **Change one thing at a time** and keep the last good version: `snapshot` `save` before an experiment, `compare`
+  (with `render: true`) after it, `restore` if it is worse (or a copy of the script or the project between sessions).
+  When a result someone liked gets lost in later changes, go back to it and bring the new things in one by one.
+- **Name what you see by asking, not guessing.** `render_preview` with `labels: true` writes each piece's name on it
+  and draws the seams in their colours; `pick_render` with pixels of a render returns the garment, the piece, the
+  place on its pattern (`patternCm`, what `pull_cloth` and `add_patch` take) and the nearest edge.
 - **When the same idea fails twice, find out why before a third try.** Render the intermediate states (after each
   pull, before the settle) and work out what the solver is doing. Many failures here were the method, not the numbers:
   a straight seam that cannot cup a head, layers that force cloth to one side, a pull that moves cloth through what
@@ -86,6 +92,19 @@ body offset just clear of it. Draft by hand only what no template covers.
   plane, rotate about its local Z first and convert (`Workspace.ToEuler`); rotating the result in place moves the
   pivot, so place it by a known point (the back of a neckline) rather than its centre.
 
+## Changing a pattern that is already sewn
+
+- `alter_pattern` makes tailor's alterations and keeps the seams equal: `lengthen`/`shorten` at a line across a piece,
+  `widen`/`narrow` at a line down it (or any `line`), slash and spread with a `hinge` (flare a hem without touching the
+  waist), `take_in`/`let_out` an edge and its partner with an optional taper. The sewn neighbours (`propagate`) and
+  the piece's twins (the other sleeve) follow; draped pieces keep their drape, so simulate and the change settles in
+  from where the garment was. Read `advice` for seams that now differ by more than 3 mm.
+- Use it instead of moving points by hand when a hem is too high in `compare_fit_by_region` (`hems.lengthenCm`) or a
+  band is too wide or tight: it is one undo step and leaves edge numbers and seams as they were.
+- `gather_cloth` puts fullness in on purpose: `gather` (a longer edge sewn to a shorter, ratio 1.2-2.5), `elastic`
+  (a band along an edge shrunk at rest, `shrink` 0.8) and `bunch` (a band across a piece shortened at rest so it
+  ruches, with `creases: true` to keep the folds: a cheaper pushed-up sleeve than pulling).
+
 ## Layering: freeze what is finished
 
 - **Assemble each layer over the body first, then freeze what is under it and let it settle again.** A garment frozen
@@ -113,6 +132,9 @@ body offset just clear of it. Draft by hand only what no template covers.
   garment that is both inside and outside another (a pushed-down hood: its base inside the jacket's neckline, its body
   over the jacket's back) must be on the same layer while it moves, and moved to the outer layer once settled:
   `tuck_layers` and the critic treat the lower layer as the inner one and would tuck it under.
+- `check_layers` lists every place an inner garment pokes through an outer one (both pattern places, depth, area, a
+  `look` camera) and whole pieces on the wrong side (`piece_outside`: a hood that ended up over the cloak). Fix the
+  wrong-side pieces first (`reset_drape` and simulate, or change `layer`), then `tuck_layers`, then check again.
 - `selfCollision` on `simulate` turns on cloth-to-cloth contact between everything simulated. Use it for trim on a
   loose host and hems stacking on boots. Do not run a whole jacket with it after it has doubled-over parts (turned-up
   cuffs, folded collars): it puffs up and opens its seams. Prefer frozen layers.
@@ -121,6 +143,9 @@ body offset just clear of it. Draft by hand only what no template covers.
 
 ## Sewing and simulating
 
+- **Before the first simulate of a garment, `check_pattern`**: twisted seams, an edge sewn twice, edges whose lengths
+  differ (ease, gathers or a mistake), pieces sewn to nothing, pieces arranged inside the body or facing inward, seams
+  whose straight line runs through the body. Each issue has a `fix`. It takes a moment; a bad seam costs a whole drape.
 - One `simulate` at the fabric's real friction is enough: a piece slides freely until its own seams have closed.
 - Read `openSeams` after every simulate: wrong way round (`reverse_seam`), blocked or too short (add ease, move the
   seam clear of the body), or still moving (simulate again). A gap equal to a body part's width means the piece cannot
@@ -163,6 +188,10 @@ set. What did not:
 
 ## Stiffness and shaping folds
 
+- **Choose the fabric by testing it**, not by guessing numbers: `fabric_drape_test` drapes a 30 cm circle over an
+  18 cm pedestal (a virtual Cusick tester; the open project is untouched) and returns the drape coefficient, folds and
+  hem drop for up to 8 fabrics at once, with a picture. Real cloth: soft jersey and silk 0.2-0.4, shirting 0.5-0.7,
+  denim and canvas 0.7-0.9. Test at the garment's particle spacing (`copyFromPieceId` does this).
 - Canvas, denim and workwear read stiff: `bend` 84-93 (stiffness rises tenfold every ~29 points), `thickness` about
   3.2 mm, `stretch` 95+. Below about 65 they fold like a knit.
 - Stiff cloth will not hold folds you push into it: shape it while soft, then `set_creases` (80-92%), then stiffen.
@@ -254,6 +283,9 @@ wrinkles found | the outfit with them laid on.
 - `set_material` with `tileCm`: the real width one copy of the texture covers. Leave `color` out with a texture.
 - `repeat: 0` fits one image to one piece; `scripts/paint.py` paints such images per piece: weave, tone-on-tone
   topstitching, wear on the edges.
+- `project_texture` paints the concept itself onto the draped pieces from the view it shows (one texture per piece,
+  only where that piece is in sight there; the rest takes its mean colour). Project a back view onto the same pieces
+  with `unseen: keep`. The art's own shading is baked in, so flat-lit art works best; drape first.
 - Layers need value contrast to read apart: the hoodie's fleece a shade lighter than the jacket's canvas, the tee
   darker. Check the palette's neutrals against the reference: a slight red or blue cast in dark canvas reads as
   plum or purple.
@@ -261,13 +293,15 @@ wrinkles found | the outfit with them laid on.
 ## Verify
 
 1. After every simulate: `openSeams` empty, peak speed under 0.3, `penetratedVertices` 0.
-2. Before showing anything, `critique_outfit`: fix every critical and major problem (each has a place, a `fix` and a
+2. `check_layers` after each layer is draped (quick, complete for layering). Before showing anything, `critique_outfit`: fix every critical and major problem (each has a place, a `fix` and a
    `look` camera), then call it again. For `layer_show_through` and `hem_order`, `tuck_layers` moves just the cloth
    that shows back under, without simulating (check the layer order first: see Layering).
 3. `render_preview` after every stage: the whole figure, then close-ups with `focusPieceId` or `focus` + `spanCm`.
    No window needed; about a second.
 4. With concept art, `compare_to_reference` (silhouette overlap, widths by height, colour per region, a side-by-side
-   picture) and `match_wrinkles` without `apply` (the wrinkle feel per region). Judge from the pictures; the numbers
+   picture), `compare_fit_by_region` (per height band, how many cm too wide or narrow on each side, which piece makes
+   the edge, and each hem against the reference's edges: fix with `alter_pattern`) and `match_wrinkles` without
+   `apply` (the wrinkle feel per region). Judge from the pictures; the numbers
    say where to look. A pose or accessories that differ from the concept (a tool belt left out) lower the scores
    without the clothing being worse.
 5. For lighting and shell thickness, the live window:
