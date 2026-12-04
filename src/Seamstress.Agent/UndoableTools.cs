@@ -16,7 +16,7 @@ public sealed class UndoableTools
     {
         "get_project_summary", "get_avatar_landmarks", "locate_on_piece", "inspect_fit", "fit_map", "render_preview",
         "list_body_profiles", "inspect_metahuman_dna", "export_garment", "save_project", "save_body_profile",
-        "critique_outfit", "compare_to_reference", "new_project", "open_project",
+        "critique_outfit", "compare_to_reference", "new_project", "open_project", "check_layers", "check_pattern",
         "pick_render", "compare_fit_by_region",
     };
 
@@ -37,9 +37,15 @@ public sealed class UndoableTools
     /// <summary>True when the call can change the project, and so makes an undo step.</summary>
     public static bool Changes(string tool) => !LookingTools.Contains(tool);
 
+    /// <summary>
+    /// True when this call can change the project: as <see cref="Changes(string)"/>, and for a tool that both looks and
+    /// changes (snapshot: only its restore changes the project) by what the call asks for.
+    /// </summary>
+    public static bool Changes(string tool, JsonElement args) => tool == "snapshot" ? SnapshotTools.Changes(args) : Changes(tool);
+
     public object Run(string tool, JsonElement args)
     {
-        if (!Changes(tool))
+        if (!Changes(tool, args))
             return _tools.Dispatch(tool, args);
         _workspace.History.BeginGroup(UndoName(tool));
         try
